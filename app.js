@@ -782,6 +782,308 @@ function buildPrintPaper(target,questions,minutes,answerKey){
   target.replaceChildren(paper);
 }
 
+const questionScratch = (() => {
+  const pads = new Map();
+  const pens = [['黑笔', '#272b30'], ['蓝笔', '#195cc6'], ['红笔', '#c43839']];
+
+  // DOM paths survive rebuilding the same question after a study answer.
+  function locate(article, node) {
+    const path = [];
+    while (node !== article) {
+      const parent = node.parentNode;
+      path.unshift(Array.prototype.indexOf.call(parent.childNodes, node));
+      node = parent;
+    }
+    return path;
+  }
+
+  function anchorAt(article, x, y) {
+    const hit = document.elementFromPoint(x, y);
+    if (!article.contains(hit)) return {path: []};
+    const image = hit.closest('figure')?.querySelector('img');
+    if (image && !hit.closest('figcaption')) return {path: locate(article, image), image: true};
+    const math = hit.closest('math');
+    if (math) return {path: locate(article, math)};
+
+    // Anchor a mark on text to the printed character even when a line wraps.
+    const caret = document.caretPositionFromPoint?.(x, y);
+    const fallback = caret ? null : document.caretRangeFromPoint?.(x, y);
+    const node = caret?.offsetNode || fallback?.startContainer;
+    if (node?.nodeType === Node.TEXT_NODE && node.length && article.contains(node)) {
+      const offset = Math.min(caret?.offset ?? fallback.startOffset, node.length - 1);
+      const box = charBox(node, offset);
+      if (x >= box.left - 4 && x <= box.right + 4 && y >= box.top - 4 && y <= box.bottom + 4) {
+        return {path: locate(article, node), offset};
+      }
+    }
+    return {path: locate(article, hit.closest('td,th,li,p,figcaption,button') || article)};
+  }
+
+  function charBox(node, offset) {
+    const range = document.createRange();
+    range.setStart(node, offset);
+    range.setEnd(node, offset + 1);
+    return range.getBoundingClientRect();
+  }
+
+  function frame(article, anchor) {
+    let node = article;
+    for (const i of anchor.path) node = node?.childNodes[i];
+    if (!node) return null;
+    const element = node.nodeType === Node.TEXT_NODE ? node.parentElement : node;
+    const box = anchor.offset === undefined ? element.getBoundingClientRect() :
+      (node.nodeType === Node.TEXT_NODE && node.length > anchor.offset ? charBox(node, anchor.offset) : null);
+    if (!box || !box.height) return null;
+    const unit = anchor.image ? box.width : parseFloat(getComputedStyle(element).fontSize);
+    if (!(unit > 0)) return null;
+    const viewport = element.closest('.figure-viewport,.table-scroll');
+    const clip = viewport && viewport.scrollWidth > viewport.clientWidth ? viewport : null;
+    return {x: box.left, y: box.top, unit, clip};
+  }
+
+  function inkPath(parts) {
+    const path = new Path2D();
+    for (const [first, ...rest] of parts) {
+      path.moveTo(first.x, first.y);
+      for (const p of rest) path.lineTo(p.x, p.y);
+    }
+    return path;
+  }
+
+  function distanceToSegment(x, y, a, b) {
+    const dx = b.x-a.x, dy = b.y-a.y;
+    const t = Math.max(0, Math.min(1, ((x-a.x)*dx + (y-a.y)*dy)/(dx*dx+dy*dy || 1)));
+    return Math.hypot(x-a.x-t*dx, y-a.y-t*dy);
+  }
+
+  function createPad(article, tools) {
+    const canvas = document.createElement('canvas');
+    canvas.className = 'scratch-layer';
+    canvas.setAttribute('aria-hidden', 'true');
+    const context = canvas.getContext('2d');
+    if (!context) return null;
+    let id, enabled = false, mode = pens[0][1], strokes = [], active = null, request = 0;
+
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'scratch-toggle';
+    toggle.setAttribute('aria-controls', article.id);
+    const palette = document.createElement('div');
+    palette.className = 'scratch-palette';
+    palette.setAttribute('role', 'group');
+    palette.setAttribute('aria-label', '草稿工具');
+    for (const [label, value] of [...pens, ['橡皮', 'erase']]) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.dataset.tool = value;
+      button.title = label;
+      button.setAttribute('aria-label', label);
+      if (value === 'erase') button.textContent = label;
+      else {
+        const swatch = document.createElement('span');
+        swatch.className = 'scratch-swatch';
+        swatch.style.backgroundColor = value;
+        button.append(swatch);
+      }
+      button.addEventListener('click', () => { mode = value; updateTools(); });
+      palette.append(button);
+    }
+    tools.replaceChildren(toggle, palette);
+
+    function updateTools() {
+      toggle.textContent = enabled ? '结束草稿' : '草稿';
+      toggle.setAttribute('aria-pressed', String(enabled));
+      palette.hidden = !enabled;
+      for (const button of palette.children) button.setAttribute('aria-pressed', String(button.dataset.tool === mode));
+      canvas.classList.toggle('is-drawing', enabled);
+      canvas.classList.toggle('is-erasing', mode === 'erase');
+    }
+    function finish() {
+      if (!active) return;
+      const pointer = active.pointer;
+      active = null;
+      if (canvas.hasPointerCapture(pointer)) canvas.releasePointerCapture(pointer);
+    }
+    function setEnabled(value) {
+      finish();
+      enabled = value;
+      if (enabled && !canvas.isConnected) article.append(canvas);
+      updateTools();
+      redraw();
+    }
+    toggle.addEventListener('click', () => setEnabled(!enabled));
+    tools.addEventListener('keydown', event => {
+      if (enabled && event.key === 'Escape') { setEnabled(false); toggle.focus(); }
+    });
+    article.addEventListener('click', event => {
+      if (enabled) { event.stopImmediatePropagation(); event.preventDefault(); }
+    }, true);
+
+    function paint() {
+      request = 0;
+      if (!canvas.isConnected) return;
+      const box = canvas.getBoundingClientRect();
+      if (!box.width || !box.height) return;
+      // Bound memory on long questions and high-density screens.
+      const ratio = Math.min(window.devicePixelRatio || 1, 3, 8192 / Math.max(box.width, box.height),
+                             Math.sqrt(12000000 / (box.width * box.height)));
+      const width = Math.max(1, Math.round(box.width * ratio)), height = Math.max(1, Math.round(box.height * ratio));
+      if (canvas.width !== width) canvas.width = width;
+      if (canvas.height !== height) canvas.height = height;
+      context.setTransform(width / box.width, 0, 0, height / box.height, 0, 0);
+      context.clearRect(0, 0, box.width, box.height);
+      const frames = new Map();
+      for (const s of strokes) {
+        if (!frames.has(s.key)) frames.set(s.key, frame(article, s.anchor));
+        const f = frames.get(s.key);
+        if (!f) continue;
+        context.save();
+        if (f.clip) {
+          const clip = f.clip.getBoundingClientRect();
+          context.beginPath();
+          context.rect(clip.left-box.left, clip.top-box.top, clip.width, clip.height);
+          context.clip();
+        }
+        context.translate(f.x-box.left, f.y-box.top);
+        context.scale(f.unit, f.unit);
+        context.strokeStyle = s.mode;
+        context.lineCap = context.lineJoin = 'round';
+        context.lineWidth = s.width;
+        context.stroke(s.path);
+        context.fillStyle = s.mode;
+        for (const part of s.parts) {
+          if (part.length === 1) {
+            context.beginPath();
+            context.arc(part[0].x, part[0].y, s.width/2, 0, 2*Math.PI);
+            context.fill();
+          }
+        }
+        context.restore();
+      }
+    }
+    function redraw() {
+      if (!request && canvas.isConnected) request = requestAnimationFrame(paint);
+    }
+    // Cut the original ink. The cleared gap then follows its figure or text on resize.
+    function erase(a, b) {
+      const frames = new Map();
+      for (const s of strokes) {
+        if (!frames.has(s.key)) frames.set(s.key, frame(article, s.anchor));
+        const f = frames.get(s.key);
+        if (!f) continue;
+        const clip = f.clip?.getBoundingClientRect();
+        const parts = [];
+        let hit = false;
+        for (const line of s.parts) {
+          let part = [];
+          for (const p of line) {
+            const x = f.x + p.x*f.unit, y = f.y + p.y*f.unit;
+            if ((!clip || (x >= clip.left && x <= clip.right && y >= clip.top && y <= clip.bottom))
+                && distanceToSegment(x, y, a, b) <= 10) {
+              hit = true;
+              if (part.length) parts.push(part);
+              part = [];
+            } else part.push(p);
+          }
+          if (part.length) parts.push(part);
+        }
+        if (hit) { s.parts = parts; s.path = inkPath(parts); }
+      }
+      strokes = strokes.filter(s => s.parts.length);
+    }
+    function extend(event) {
+      if (active?.pointer !== event.pointerId) return;
+      const s = active.stroke;
+      const f = s && frame(article, s.anchor);
+      if (s && !f) return;
+      const samples = event.getCoalescedEvents?.() || [];
+      for (const e of samples.length ? samples : [event]) {
+        if (!s) {
+          const point = {x:e.clientX, y:e.clientY};
+          erase(active.last, point);
+          active.last = point;
+          continue;
+        }
+        const line = s.parts[0], last = line[line.length-1];
+        const x = (e.clientX-f.x)/f.unit, y = (e.clientY-f.y)/f.unit;
+        const steps = Math.ceil(Math.hypot(x-last.x, y-last.y)*f.unit/2);
+        for (let i=1; i<=steps; i++) {
+          line.push({x:last.x+(x-last.x)*i/steps, y:last.y+(y-last.y)*i/steps});
+        }
+        s.path.lineTo(x, y);
+      }
+      redraw();
+    }
+    canvas.addEventListener('pointerdown', event => {
+      if (!enabled || active || event.button !== 0 || !event.isPrimary) return;
+      event.preventDefault();
+      if (mode === 'erase') {
+        const point = {x:event.clientX, y:event.clientY};
+        active = {pointer:event.pointerId, last:point};
+        erase(point, point);
+        canvas.setPointerCapture(event.pointerId);
+        redraw();
+        return;
+      }
+      canvas.style.pointerEvents = 'none';
+      let anchor;
+      try { anchor = anchorAt(article, event.clientX, event.clientY); }
+      finally { canvas.style.removeProperty('pointer-events'); }
+      const f = frame(article, anchor);
+      if (!f) return;
+      const x = (event.clientX-f.x)/f.unit, y = (event.clientY-f.y)/f.unit;
+      const parts = [[{x,y}]];
+      const stroke = {anchor, key: JSON.stringify(anchor), parts, path: inkPath(parts), mode, width: 2.6/f.unit};
+      strokes.push(stroke);
+      active = {pointer: event.pointerId, stroke};
+      canvas.setPointerCapture(event.pointerId);
+      redraw();
+    });
+    canvas.addEventListener('pointermove', extend);
+    canvas.addEventListener('pointerup', event => {
+      if (active?.pointer === event.pointerId) { extend(event); finish(); }
+    });
+    for (const type of ['pointercancel','lostpointercapture']) {
+      canvas.addEventListener(type, event => { if (active?.pointer === event.pointerId) finish(); });
+    }
+    window.addEventListener('blur', finish);
+    window.addEventListener('resize', redraw);
+    article.addEventListener('load', redraw, true);
+    article.addEventListener('scroll', redraw, true);
+    new ResizeObserver(redraw).observe(article);
+
+    function clear() {
+      finish();
+      strokes = [];
+      enabled = false;
+      mode = pens[0][1];
+      id = null;
+      canvas.remove();
+      canvas.width = canvas.height = 1;
+      tools.hidden = true;
+      updateTools();
+    }
+    return {clear, redraw, mount(nextId) {
+      if (id !== nextId) clear();
+      id = nextId;
+      tools.hidden = false;
+      if (enabled || strokes.length) article.append(canvas);
+      redraw();
+    }};
+  }
+
+  return {
+    mount(article, id) {
+      const tools = document.getElementById(article.id + '-tools');
+      if (!tools || !id) return;
+      if (!pads.has(article.id)) pads.set(article.id, createPad(article, tools));
+      pads.get(article.id)?.mount(id);
+    },
+    clear(id) { pads.get(id)?.clear(); },
+    redraw(id) { pads.get(id)?.redraw(); }
+  };
+})();
+
 'use strict';
 
 function shuffled(items){
@@ -884,6 +1186,8 @@ function createStudyController(){
 
   async function enterStudy(){
     if(!progress.study)return;
+    questionScratch.clear('electronic-question');
+    questionScratch.clear('study-question');
     index=0;wrongOnly=false;shown=true;
     $('study-title').textContent='正在读取试卷…';
     $('study-meta').textContent='';$('study-score').hidden=true;
@@ -897,6 +1201,8 @@ function createStudyController(){
   }
 
   function leaveStudy(){
+    questionScratch.clear('study-question');
+    if(state.detail?.electronic_content)questionScratch.mount($('electronic-question'),state.detail.question_id);
     shown=false;$('study-view').hidden=true;$('workspace').hidden=false;$('learning-progress').hidden=false;
     renderDirectory();paintNavigation();paintQuestionProgress();
     $('study-entry').scrollIntoView({block:'start'});
@@ -967,6 +1273,7 @@ function createStudyController(){
     article.replaceChildren();
     renderQuestionContent(article,question.electronic_content.body,question.question_id,
       label=>void choose(question,label));
+    questionScratch.mount(article,question.question_id);
     for(const button of article.querySelectorAll('.choice-button')){
       const selected=button.dataset.choice===option;
       button.setAttribute('aria-pressed',String(selected));
@@ -1703,6 +2010,7 @@ function paintRowProgress(button){
   button.setAttribute('aria-label',button.dataset.label+(badge.hidden?'':'，'+badge.textContent));
 }
 function showEmptyState(empty){
+  if(empty)questionScratch.clear('electronic-question');
   const emptyCollection=allQuestions&&!allQuestions.some(visibleInDirectory)?collectionLabels[state.view]:null;
   $('empty-state').hidden=!empty;
   $('question-content').hidden=empty;
@@ -1713,6 +2021,7 @@ function showEmptyState(empty){
 }
 
 async function selectQuestion(id,{scroll=false,remember=true}={}){
+  if(id!==state.selected)questionScratch.clear('electronic-question');
   const previous=state.selected;
   const sequence=++state.detailSequence;state.selected=id;
   for(const item of $('project-review-list').querySelectorAll('[data-review-question]')){
@@ -1973,7 +2282,7 @@ function showDocument(){
   renderElectronic(state.detail.electronic_content.body);applyZoom();$('reader').scrollTo({top:0,left:0});
 }
 function focusQuestion(){}
-function applyZoom(){$('page-sheet').style.width=state.zoom+'%';$('electronic-question').style.fontSize=(18*state.zoom/100)+'px';$('zoom-level').textContent=state.zoom+'%';$('zoom-out').disabled=state.zoom<=80;$('zoom-in').disabled=state.zoom>=180;}
+function applyZoom(){$('page-sheet').style.width=state.zoom+'%';$('electronic-question').style.fontSize=(18*state.zoom/100)+'px';$('zoom-level').textContent=state.zoom+'%';$('zoom-out').disabled=state.zoom<=80;$('zoom-in').disabled=state.zoom>=180;questionScratch.redraw('electronic-question');}
 
 const mathTags=new Set(['mi','mn','mo','mtext','mrow','mfrac','msup','msub','msubsup','msqrt','mmultiscripts','mprescripts','none']);
 function mathNode(tree){
@@ -2079,6 +2388,7 @@ function renderElectronic(body){
   const article=$('electronic-question');article.replaceChildren();
   const kicker=document.createElement('div');kicker.className='electronic-kicker';kicker.textContent=`QUESTION ${state.detail.original_question_number} · 1 MARK`;article.append(kicker);
   renderQuestionContent(article,body,state.detail.question_id,state.detail.project_review?null:chooseAnswer);
+  questionScratch.mount(article,state.detail.question_id);
   paintChoices();
 }
 function canPractice(){

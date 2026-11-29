@@ -6,8 +6,9 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="description" content="采薇alevel课堂。按考纲练习 Cambridge 物理、化学和经济选择题。">
   <title>采薇alevel课堂</title>
-  <link rel="stylesheet" href="./style.css?v=80bcbefe841aa66f">
+  <link rel="stylesheet" href="./style.css?v=3e3856a37f3247c6">
   
+
 
 
 
@@ -26,7 +27,7 @@
         <div class="classroom-subnav">
           <a href="./?bank=0625" data-site-bank="0625">IGCSE</a>
           <a href="./?bank=9702-as" data-site-bank="9702-as">AS</a>
-          <a href="./pages/lab.html?v=80bcbefe841aa66f">交互实验室</a>
+          <a href="./pages/lab.html?v=3e3856a37f3247c6">交互实验室</a>
         </div>
       </details>
       <details name="classroom-subject" data-subject="chemistry">
@@ -89,6 +90,7 @@
       <div id="study-active" hidden>
         <div class="study-status" id="study-status"><span id="study-position"></span><time id="study-clock" aria-label="剩余时间"></time><button type="button" class="text-button" id="study-mistakes" hidden>只看错题与未答</button></div>
         <nav id="study-question-grid" class="study-question-grid" aria-label="题号导航"></nav>
+        <div id="study-question-tools" class="scratch-tools" hidden></div>
         <article id="study-question" class="electronic-question" lang="en"></article>
         <div class="study-feedback" id="study-feedback" aria-live="polite" hidden></div>
         <nav class="practice-nav study-nav" aria-label="测验作答">
@@ -134,6 +136,7 @@
           <div class="question-heading"><div><div class="eyebrow" id="question-position">题目 —</div><h2 id="question-title" tabindex="-1">正在载入题目…</h2><div class="question-subtitle" id="question-source"></div><p id="question-progress" class="question-progress" hidden></p></div><div class="pager"><button id="previous" aria-label="上一题" disabled>←</button></div></div>
           <div class="document-tabs" role="tablist" aria-label="查看资料"><button id="tab-electronic" class="active" role="tab" aria-selected="true">电子题目</button><button id="tab-question" role="tab" aria-selected="false">原卷对照</button><button id="tab-ms" role="tab" aria-selected="false">官方评分标准</button><button id="tab-syllabus" role="tab" aria-selected="false">考纲原文</button></div>
           <div class="reader-toolbar"><span id="page-caption">PDF 物理页</span><div><button id="focus-question" title="滚动至本题">定位本题</button><button id="zoom-out" aria-label="缩小原页">−</button><span id="zoom-level">100%</span><button id="zoom-in" aria-label="放大原页">＋</button><a id="open-pdf" href="#" target="_blank" rel="noopener">打开 PDF ↗</a></div></div>
+          <div id="electronic-question-tools" class="scratch-tools" hidden></div>
           <div class="reader" id="reader"><article id="electronic-question" class="electronic-question" lang="en" hidden></article><div id="page-loading" class="page-loading">正在读取原卷页面…</div><div id="page-error" class="page-error" hidden>暂时无法显示此页。可以点击上方“打开 PDF”查看。</div><div class="page-sheet" id="page-sheet" hidden><img id="document-image" alt="原始试卷完整页面"><div id="focus-ring" class="focus-ring" aria-hidden="true"></div></div></div>
           <div class="practice-footer">
             <section class="answer-panel" id="answer-panel" aria-label="答案反馈" hidden>
@@ -264,7 +267,7 @@
   </dialog>
   <div id="toast" class="toast" role="status" hidden></div>
 
-<script src="./questions.js?v=80bcbefe841aa66f" defer></script>
-<script src="./app.js?v=80bcbefe841aa66f" defer></script>
+<script src="./questions.js?v=3e3856a37f3247c6" defer></script>
+<script src="./app.js?v=3e3856a37f3247c6" defer></script>
 </body>
 </html>
