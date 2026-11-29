@@ -1511,7 +1511,9 @@ function openOfflineBank(bank,replace=false){
 }
 
 async function offlineFigureSrc(id){
-  const encoded=(await loadChapter(offlineBank.figure_chapters[id])).figures[id];
+  const reviewFigure=offlineBank.review_figures[id]&&practiceTools.testMode()&&state.view==='classification'
+        ?offlineBank.review_figures[id]:null;
+      const encoded=reviewFigure||(await loadChapter(offlineBank.figure_chapters[id])).figures[id];
   if(!encoded)throw new Error('题目缺少图形');
   if(offlineData.figure_encoding!=='gzip+base64')return encoded;
   const bytes=Uint8Array.from(atob(encoded),char=>char.charCodeAt(0));
@@ -2030,7 +2032,7 @@ function appendBlocks(target,blocks,figureOptions,onChoose){
     else if(block.type==='figure'){
       const figure=document.createElement('figure');const img=document.createElement('img');loadOfflineFigure(img,block.figure_id);img.alt=block.alt;
       img.addEventListener('error',()=>{const note=document.createElement('p');note.textContent='图形暂时无法显示，请刷新页面重试。';figure.replaceChildren(note);});
-      const caption=document.createElement('figcaption');caption.textContent=block.source_layout?'原卷矢量排版':'矢量重绘 · 可与原卷对照';
+      const caption=document.createElement('figcaption');caption.textContent=block.source_detail?'原卷局部图':(block.source_layout?'原卷矢量排版':'矢量重绘 · 可与原卷对照');
       const canvas=document.createElement('div');canvas.className='figure-canvas';canvas.append(img);
       const options=figureOptions?.[block.figure_id];
       if(options){
