@@ -149,6 +149,41 @@ main{max-width:1690px;margin:0 auto;padding:0 42px}.intro{display:flex;justify-c
 .study-dialog::backdrop{background:#20343a70}
 .study-dialog h2{font-size:18px;margin:0 0 8px}
 .study-dialog p{line-height:1.6;font-size:13px;overflow-wrap:anywhere}
+.daily-task{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 15px;margin-bottom:15px;border:1px solid var(--line);border-radius:8px;background:#fcfcfa}
+.daily-overview{min-width:0;flex:1}
+.daily-overview h2{font-size:14px;margin-bottom:3px}
+#daily-summary{font-size:12px;color:var(--green-dark);line-height:1.5}
+#daily-meter{display:block;width:min(100%,200px);height:6px;accent-color:var(--green);margin-top:6px}
+#daily-open{min-height:36px;padding:6px 10px;white-space:nowrap}
+.daily-dialog.study-dialog{width:min(480px,calc(100vw - 20px))}
+.daily-dialog-header,.daily-month-bar,.daily-repair-actions{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.daily-dialog-header h2{margin:0}
+.daily-dialog-header button{min-height:35px}
+.daily-level-form{display:flex;align-items:end;flex-wrap:wrap;gap:8px;margin:9px 0 6px}
+.daily-level-form label{display:grid;gap:3px}
+#daily-level{min-height:36px;padding:4px 8px;background:#fff;border:1px solid var(--line);border-radius:5px}
+#daily-save-level{min-height:36px;padding:6px 10px}
+#daily-level-status,.daily-day-panel>p:last-child{color:#516463}
+#daily-calendar-panel{margin-top:13px;padding-top:9px;border-top:1px solid var(--line)}
+.daily-month-bar button{padding:4px 10px;min-height:34px;min-width:36px;font-size:16px}
+.daily-month-bar h3{margin:0;font-size:14px}
+.daily-weekdays,.daily-calendar{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;text-align:center}
+.daily-weekdays{margin:8px 0 3px;font-size:12px;color:#516463}
+.daily-day{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:40px;padding:2px 0;border:1px solid transparent;border-radius:5px;background:transparent;font-size:12px}
+span.daily-day{color:#647572}
+button.daily-day{border-color:var(--line);background:#fafaf7}
+.daily-day small{font-size:9px;line-height:1.2}
+.daily-day[data-status=done]{background:var(--green-wash);color:var(--green-dark)}
+.daily-day[data-status=repaired]{background:#fbf4e5;color:#6c4b1d}
+.daily-day[data-status=missed]{background:#f8eeea;color:#784238}
+.daily-day[aria-current=date]{font-weight:700}
+.daily-day[aria-pressed=true]{border-color:var(--green)}
+.daily-day-panel{display:grid;gap:5px;margin-top:10px;padding-top:9px;border-top:1px solid var(--line)}
+.daily-repair-actions strong{font-size:12px;color:var(--green-dark)}
+#daily-repair{min-height:32px;padding:4px 9px}
+#daily-message{margin-top:6px;color:var(--green-dark)}
+#daily-message:empty{display:none}
+@media(max-width:420px){.daily-dialog.study-dialog{padding:12px}.daily-weekdays,.daily-calendar{gap:3px}}
 .study-dialog label,.paper-settings{font-size:13px}
 .study-dialog input,.study-dialog select,.study-dialog textarea,.section-priority select{font:inherit;color:inherit}
 .study-dialog-actions,.paper-settings{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:14px}

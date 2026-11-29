@@ -326,6 +326,7 @@ const figureChoiceAnchors={
 const practiceStore = 'practice';
 const asPracticeStore = 'practice-9702-as';
 const preferenceStore = 'preferences';
+const dailyStore = 'daily-progress';
 const preferenceKey = 'interface';
 const bankStores = {'0625':practiceStore,'9702-as':asPracticeStore,'0620':'practice-0620','9701-as':'practice-9701-as','0455':'practice-0455','9708-as':'practice-9708-as','9708-a2':'practice-9708-a2'};
 const defaultPreferences = Object.freeze({bank:'9702-as',removeCorrect:true,revision:0});
@@ -361,7 +362,7 @@ function openProgressDatabase(name){
   return new Promise((resolve,reject)=>{
     let timedOut=false;
     let blockedTimer;
-    const request=indexedDB.open(name,9);
+    const request=indexedDB.open(name,10);
     request.onupgradeneeded=event=>{
       // Keep version 1 records. The reset marker is added only when resetting.
       if(!event.oldVersion)request.result.createObjectStore(practiceStore,{keyPath:'id'});
@@ -374,6 +375,7 @@ function openProgressDatabase(name){
       if(event.oldVersion<7)request.result.createObjectStore(bankStores['0455'],{keyPath:'id'});
       if(event.oldVersion<8)request.result.createObjectStore(bankStores['9708-as'],{keyPath:'id'});
       if(event.oldVersion<9)request.result.createObjectStore(bankStores['9708-a2'],{keyPath:'id'});
+      if(event.oldVersion<10)request.result.createObjectStore(dailyStore,{keyPath:'id'});
     };
     request.onsuccess=()=>{
       clearTimeout(blockedTimer);
@@ -451,6 +453,7 @@ class PracticeProgress {
     this.channel?.close();
     this.channel=null;
     this.onChange();
+    this.onDailyChange?.();
   }
 
   applySnapshot(rows,initial=false){
@@ -463,8 +466,9 @@ class PracticeProgress {
     if(!initial)this.onChange(null,true);
   }
 
-  async sync({generation,record,study,records,preferences,bank=this.bank}){
+  async sync({generation,record,study,records,preferences,dailyChanged,bank=this.bank}){
     if(preferences)this.acceptPreferences(preferences);
+    if(dailyChanged)this.onDailyChange?.();
     if(bank!==this.bank)return;
     if(generation>this.generation&&this.persistent){
       try{
@@ -477,9 +481,17 @@ class PracticeProgress {
     if(study&&generation===this.generation)this.acceptStudy(study,records||[]);
   }
 
-  async writeCurrent(generation,operation,readPreferences=false){
+  notifyDailyChange(){
+    this.onDailyChange?.();
+    this.channel?.postMessage({dailyChanged:true});
+  }
+
+  async writeCurrent(generation,operation,readPreferences=false,writeDaily=false){
     let saved=false;
     let latestGeneration;
+    const stores=[this.store];
+    if(readPreferences)stores.push(preferenceStore);
+    if(writeDaily)stores.push(dailyStore);
     await this.transact('readwrite',(store,transaction)=>{
       const request=store.get(resetKey);
       request.onsuccess=()=>{
@@ -487,13 +499,13 @@ class PracticeProgress {
         if(latestGeneration!==generation)return;
         if(readPreferences){
           const preference=transaction.objectStore(preferenceStore).get(preferenceKey);
-          preference.onsuccess=()=>operation(store,preference.result?.value||defaultPreferences);
+          preference.onsuccess=()=>operation(store,preference.result?.value||defaultPreferences,transaction);
         }else{
           operation(store);
         }
         saved=true;
       };
-    },readPreferences?[this.store,preferenceStore]:this.store);
+    },stores);
     if(!saved)await this.sync({generation:latestGeneration});
     return saved&&generation===this.generation;
   }
@@ -534,23 +546,27 @@ class PracticeProgress {
   async record(id,option,isCorrect){
     const generation=this.generation;
     const apply=(previous,preferences)=>nextPracticeRecord(previous,{id,option,isCorrect},preferences.removeCorrect);
-    let updated;
+    const date=dailyToday();
+    let updated,dailyChanged=false;
     if(this.persistent){
       try{
         // The read and increment share one transaction, including across tabs.
-        const saved=await this.writeCurrent(generation,(store,preferences)=>{
+        const saved=await this.writeCurrent(generation,(store,preferences,transaction)=>{
           const request=store.get(id);
           request.onsuccess=()=>{
             updated=apply(request.result,preferences);
             store.put(updated);
+            recordDailyQuestions(transaction,date,this.bank,[id],()=>{dailyChanged=true;});
           };
-        },true);
+        },true,true);
         if(!saved)return;
       }catch{
         this.useMemory();
         updated=null;
+        dailyChanged=false;
       }
     }
+    if(dailyChanged)this.notifyDailyChange();
     if(generation!==this.generation)return;
     updated??=apply(this.records.get(id),this.preferences);
     this.receive(updated);
@@ -559,10 +575,11 @@ class PracticeProgress {
 
   async changeStudy(change){
     const generation=this.generation;
-    let study, authoritative;
+    const date=dailyToday();
+    let study,authoritative,dailyChanged=false;
     const records=[];
     if(this.persistent){
-      const saved=await this.writeCurrent(generation,(store,preferences)=>{
+      const saved=await this.writeCurrent(generation,(store,preferences,transaction)=>{
         const request=store.get(studyKey);
         request.onsuccess=()=>{
           authoritative=request.result?.value||null;
@@ -570,7 +587,9 @@ class PracticeProgress {
           if(!result)return;
           study={...result.study,revision:(authoritative?.revision||0)+1};
           store.put({id:studyKey,value:study});
-          for(const attempt of result.attempts||[]){
+          const attempts=result.attempts||[];
+          recordDailyQuestions(transaction,date,this.bank,attempts.map(attempt=>attempt.id),()=>{dailyChanged=true;});
+          for(const attempt of attempts){
             const lookup=store.get(attempt.id);
             lookup.onsuccess=()=>{
               const record=nextPracticeRecord(lookup.result,attempt,preferences.removeCorrect);
@@ -578,7 +597,8 @@ class PracticeProgress {
             };
           }
         };
-      },true);
+      },true,true);
+      if(dailyChanged)this.notifyDailyChange();
       if(!saved)return this.study;
     }else{
       authoritative=this.study;
@@ -723,6 +743,257 @@ function renderAccuracyRows(list,entries,selected){
     }
     return row;
   }));
+}
+
+'use strict';
+
+const dailySettingsId='levels';
+const dailyGoals={IGCSE:20,AS:10,A2:10};
+const dailyBankLevels={'0625':'IGCSE','9702-as':'AS','0620':'IGCSE','9701-as':'AS','0455':'IGCSE','9708-as':'AS','9708-a2':'A2'};
+const dailyLabels={done:'已达标',repaired:'已补救',missed:'未完成',today:'进行中'};
+
+function dailyToday(){
+  const date=new Date();
+  return [date.getFullYear(),date.getMonth()+1,date.getDate()].map(number=>String(number).padStart(2,'0')).join('-');
+}
+
+function shiftDailyDate(day,days){
+  const date=new Date(day+'T00:00:00Z');
+  date.setUTCDate(date.getUTCDate()+days);
+  return date.toISOString().slice(0,10);
+}
+
+function dailyLevelOn(history,day){
+  return history.findLast(setting=>setting.from<=day)?.level;
+}
+
+function readDailyRows(rows){
+  return {history:rows.find(row=>row.id===dailySettingsId)?.history||[],
+    days:new Map(rows.filter(row=>row.id!==dailySettingsId).map(row=>[row.id,row]))};
+}
+
+function recordDailyQuestions(transaction,day,bank,ids,onChange){
+  if(!ids.length||!dailyBankLevels[bank])return;
+  const store=transaction.objectStore(dailyStore);
+  const settings=store.get(dailySettingsId);
+  settings.onsuccess=()=>{
+    if(!dailyLevelOn(settings.result?.history||[],day))return;
+    const request=store.get(day);
+    request.onsuccess=()=>{
+      const row=request.result||{id:day};
+      const questions={...row.questions};
+      let changed=false;
+      for(const id of ids){
+        if(Object.hasOwn(questions,id))continue;
+        questions[id]=bank;
+        changed=true;
+      }
+      if(changed){store.put({...row,questions});onChange();}
+    };
+  };
+}
+
+function dailyStatus(state,day,today){
+  const level=dailyLevelOn(state.history,day);
+  if(!level||day>today)return null;
+  const record=state.days.get(day);
+  const quota=dailyGoals[level];
+  const count=Object.values(record?.questions||{}).filter(bank=>dailyBankLevels[bank]===level).length;
+  const status=record?.repairedFrom?'repaired':count>=quota?'done':day===today?'today':'missed';
+  return {level,quota,count,status,record};
+}
+
+function dailyStreak(state,today){
+  const completed=day=>['done','repaired'].includes(dailyStatus(state,day,today)?.status);
+  let day=completed(today)?today:shiftDailyDate(today,-1);
+  let count=0;
+  while(completed(day)){
+    count++;
+    day=shiftDailyDate(day,-1);
+  }
+  return count;
+}
+
+function dailyRepairSources(state,today){
+  const sources=[];
+  for(const [day,row] of state.days){
+    if(row.usedFor)continue;
+    const task=dailyStatus(state,day,today);
+    if(task&&task.count>=2*task.quota)sources.push({day,level:task.level});
+  }
+  return sources.sort((a,b)=>a.day.localeCompare(b.day));
+}
+
+function scheduleDailyLevel(state,level,today){
+  if(!Object.hasOwn(dailyGoals,level))throw new Error('请选择学段。');
+  const current=dailyLevelOn(state.history,today);
+  const history=state.history.filter(setting=>setting.from<=today);
+  if(level!==current)history.push({from:current?shiftDailyDate(today,1):today,level});
+  return {id:dailySettingsId,history};
+}
+
+function repairDailyRecords(state,day,today){
+  const task=dailyStatus(state,day,today);
+  if(task?.status!=='missed')throw new Error('这一天已更新，请查看日历。');
+  const source=dailyRepairSources(state,today).find(({day:date,level})=>date>day&&level===task.level);
+  if(!source)throw new Error('当前没有可用于这一天的补救机会。');
+  return [{...task.record,id:day,repairedFrom:source.day},{...state.days.get(source.day),usedFor:day}];
+}
+
+function createDailyController(progress,availableBanks){
+  const card=$('daily-task');
+  const dialog=$('daily-dialog');
+  const calendar=$('daily-calendar');
+  const levelInput=$('daily-level');
+  const save=$('daily-save-level');
+  const repair=$('daily-repair');
+  const message=$('daily-message');
+  const levels=new Set(availableBanks.map(bank=>dailyBankLevels[bank]));
+  for(const option of levelInput.options)if(option.value)option.disabled=!levels.has(option.value);
+  let state=readDailyRows([]),day=dailyToday(),month=day.slice(0,7),selected=day;
+  let requestNumber=0,savedSetting,busy=false;
+
+  function renderCalendar(today){
+    const focused=calendar.contains(document.activeElement)?document.activeElement.dataset.date:null;
+    const [year,monthNumber]=month.split('-').map(Number);
+    $('daily-month').textContent=`${year}年${monthNumber}月`;
+    $('daily-prev-month').disabled=month<=state.history[0].from.slice(0,7);
+    $('daily-next-month').disabled=month>=today.slice(0,7);
+    const first=new Date(`${month}-01T00:00:00Z`);
+    const offset=(first.getUTCDay()+6)%7;
+    const days=new Date(Date.UTC(year,monthNumber,0)).getUTCDate();
+    const cells=Array.from({length:offset},()=>document.createElement('span'));
+    for(let number=1;number<=days;number++){
+      const date=`${month}-${String(number).padStart(2,'0')}`;
+      const task=dailyStatus(state,date,today);
+      const cell=document.createElement(task?'button':'span');
+      cell.className='daily-day';
+      cell.textContent=String(number);
+      if(task){
+        cell.type='button';cell.dataset.date=date;cell.dataset.status=task.status;
+        cell.setAttribute('aria-pressed',String(date===selected));
+        cell.setAttribute('aria-label',`${date} ${dailyLabels[task.status]}`);
+        if(date===today)cell.setAttribute('aria-current','date');
+        const badge=document.createElement('small');
+        badge.textContent=task.status==='today'?'今天':dailyLabels[task.status];
+        cell.append(badge);
+      }
+      cells.push(cell);
+    }
+    calendar.replaceChildren(...cells);
+    if(focused)calendar.querySelector(`[data-date="${focused}"]`)?.focus({preventScroll:true});
+
+    const task=dailyStatus(state,selected,today);
+    const sources=dailyRepairSources(state,today);
+    $('daily-repair-count').textContent=`可用补救 ${sources.length} 次`;
+    $('daily-day-details').textContent=task
+      ?`${selected} · ${task.level} · ${task.count} / ${task.quota} 题 · ${dailyLabels[task.status]}${task.record?.repairedFrom?`（${task.record.repairedFrom} 补救）`:''}`
+      :'选择一天查看记录';
+    repair.hidden=task?.status!=='missed';
+    repair.disabled=busy||!sources.some(source=>source.day>selected&&source.level===task?.level);
+  }
+
+  function render(today){
+    day=today;
+    card.hidden=false;
+    const task=dailyStatus(state,today,today);
+    const future=state.history.find(setting=>setting.from>today);
+    const level=future?.level||task?.level||'';
+    if(savedSetting!==level){levelInput.value=level;savedSetting=level;}
+    levelInput.disabled=save.disabled=busy||!progress.persistent;
+    $('daily-summary').textContent=task
+      ?`${task.level} · 今日 ${task.count} / ${task.quota} 题 · ${task.status==='done'?'已达标 · ':''}连续 ${dailyStreak(state,today)} 天`
+      :progress.persistent?'选择学段，开始记录每日进度':'此浏览器暂时无法保存每日进度';
+    const bar=$('daily-meter');
+    bar.hidden=!task;
+    if(task){bar.max=task.quota;bar.value=task.count;}
+    $('daily-open').textContent=task?'日历与补救':'设置学段';
+    $('daily-level-status').textContent=future?`${future.level} 将于 ${future.from} 生效。`:task?`当前学段 ${task.level}。学段修改次日生效。`:'';
+    $('daily-calendar-panel').hidden=!task;
+    if(task&&dialog.open)renderCalendar(today);
+  }
+
+  async function refresh(){
+    const request=++requestNumber;
+    const today=dailyToday();
+    try{
+      if(progress.persistent){
+        const rows=await progress.transact('readonly',store=>store.getAll(),dailyStore);
+        if(request!==requestNumber)return;
+        state=readDailyRows(rows);
+      }
+      if(day!==today&&selected===day){selected=today;month=today.slice(0,7);}
+      render(today);
+    }catch{
+      if(request===requestNumber){
+        card.hidden=false;
+        $('daily-summary').textContent='暂时无法读取每日进度，请刷新后重试';
+      }
+    }
+  }
+
+  async function update(change,confirmation){
+    if(busy||!progress.persistent)return;
+    busy=true;save.disabled=repair.disabled=levelInput.disabled=true;
+    message.textContent='';
+    let failure;
+    try{
+      await progress.transact('readwrite',store=>{
+        const request=store.getAll();
+        request.onsuccess=()=>{
+          let rows;
+          try{rows=change(readDailyRows(request.result),dailyToday());}
+          catch(error){failure=error;return;}
+          for(const row of rows)store.put(row);
+        };
+      },dailyStore);
+      if(failure)throw failure;
+      message.textContent=confirmation;
+      progress.notifyDailyChange();
+    }catch(error){message.textContent=failure?.message||'保存失败，请重试。';}
+    finally{busy=false;await refresh();}
+  }
+
+  function moveMonth(direction){
+    const date=new Date(`${month}-01T00:00:00Z`);
+    date.setUTCMonth(date.getUTCMonth()+direction);
+    month=date.toISOString().slice(0,7);
+    const today=dailyToday();
+    selected=month===today.slice(0,7)?today:[`${month}-01`,state.history[0].from].sort().at(-1);
+    message.textContent='';
+    renderCalendar(today);
+  }
+
+  $('daily-open').addEventListener('click',()=>{
+    const today=dailyToday();
+    selected=today;month=today.slice(0,7);
+    savedSetting=undefined;
+    message.textContent='';
+    dialog.showModal();
+    render(today);
+    void refresh();
+  });
+  $('daily-close').addEventListener('click',()=>dialog.close());
+  $('daily-level-form').addEventListener('submit',event=>{
+    event.preventDefault();
+    const level=levelInput.value;
+    void update((latest,today)=>[scheduleDailyLevel(latest,level,today)],'学段已保存。');
+  });
+  $('daily-prev-month').addEventListener('click',()=>moveMonth(-1));
+  $('daily-next-month').addEventListener('click',()=>moveMonth(1));
+  calendar.addEventListener('click',event=>{
+    const target=event.target.closest('button[data-date]');
+    if(!target)return;
+    selected=target.dataset.date;message.textContent='';renderCalendar(dailyToday());
+  });
+  repair.addEventListener('click',()=>{
+    const date=selected;
+    void update((latest,today)=>repairDailyRecords(latest,date,today),`已补救 ${date}。`);
+  });
+  progress.onDailyChange=refresh;
+  window.addEventListener('focus',refresh);
+  setInterval(()=>{if(day!==dailyToday())void refresh();},30000);
+  void refresh();
 }
 
 'use strict';
@@ -2709,7 +2980,7 @@ for(const id of ['accuracy-chart','chapter-accuracy'])$(id).addEventListener('cl
 $('close-accuracy-detail').addEventListener('click',()=>toggleAccuracyChapter(expandedChapter));
 $('reset-progress').addEventListener('click',()=>{
   $('progress-reset-description').textContent=progress.persistent
-    ? '将清空此题库在当前浏览器的做题记录、错题本、正确率、续做位置及当前套卷。这项操作无法撤销。'
+    ? '将清空此题库在当前浏览器的做题记录、错题本、正确率、续做位置及当前套卷。这项操作无法撤销。每日任务日历单独保存。'
     : '当前浏览器存储不可用，只能清空本次页面的学习记录。';
   $('progress-reset-error').hidden=true;
   $('progress-reset-dialog').showModal();
@@ -2767,6 +3038,7 @@ async function init(){
     for(const year of info.years){const option=document.createElement('option');option.value=year;option.textContent=year+'年';$('year-filter').append(option);}
     state.selected=progress.lastId;
     studyController=createStudyController(info.chapter_titles);
+    createDailyController(progress,[pageBank,...availableBanks]);
     paintProgress();updateViewButtons();await loadList({remember:false});
     const selected=$('row-'+state.selected);
     if(selected){

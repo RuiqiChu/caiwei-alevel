@@ -6,8 +6,9 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="description" content="采薇alevel课堂。按考纲练习 Cambridge 物理、化学和经济选择题。">
   <title>采薇alevel课堂</title>
-  <link rel="stylesheet" href="./style.css?v=8e228e3fbdee6d58">
+  <link rel="stylesheet" href="./style.css?v=e1235a94f1f107da">
   
+
 
 
 
@@ -27,7 +28,7 @@
         <div class="classroom-subnav">
           <a href="./?bank=0625" data-site-bank="0625">IGCSE</a>
           <a href="./?bank=9702-as" data-site-bank="9702-as">AS</a>
-          <a href="./pages/lab.html?v=8e228e3fbdee6d58">交互实验室</a>
+          <a href="./pages/lab.html?v=e1235a94f1f107da">交互实验室</a>
         </div>
       </details>
       <details name="classroom-subject" data-subject="chemistry">
@@ -60,6 +61,14 @@
       <button class="primary-button" type="button" id="open-paper-setup" disabled>组卷与限时测验</button>
       <button class="secondary-button" type="button" id="resume-study" hidden>继续测验</button>
     </nav>
+    <section class="daily-task" id="daily-task" aria-labelledby="daily-title" hidden>
+      <div class="daily-overview">
+        <h2 id="daily-title">每日任务</h2>
+        <p id="daily-summary" role="status"></p>
+        <progress id="daily-meter" aria-label="今日作答进度" hidden></progress>
+      </div>
+      <button id="daily-open" class="secondary-button" type="button" aria-haspopup="dialog">设置学段</button>
+    </section>
     <details class="learning-progress" id="learning-progress">
       <summary><span id="progress-label">学习进度 · 六章正确率</span><span id="progress-summary">已做 0 题</span></summary>
       <div class="progress-body">
@@ -244,6 +253,40 @@
       <div class="study-dialog-actions"><button type="button" class="secondary-button" data-close="paper-setup">取消</button><button class="primary-button" id="generate-paper" disabled>生成试卷</button></div>
     </form>
   </dialog>
+  <dialog id="daily-dialog" class="study-dialog daily-dialog" aria-labelledby="daily-dialog-title">
+    <div class="daily-dialog-header">
+      <h2 id="daily-dialog-title">每日进度</h2>
+      <button id="daily-close" class="text-button" type="button">关闭</button>
+    </div>
+    <form id="daily-level-form" class="daily-level-form">
+      <label>学段
+        <select id="daily-level" required>
+          <option value="">请选择</option>
+          <option value="IGCSE">IGCSE · 每日 20 题</option>
+          <option value="AS">AS · 每日 10 题</option>
+          <option value="A2">A2 · 每日 10 题</option>
+        </select>
+      </label>
+      <button class="primary-button" id="daily-save-level" type="submit">保存学段</button>
+    </form>
+    <p id="daily-level-status"></p>
+    <p>同学段各科题量可以累计。同一道题每天计一次，答对和答错都计入。</p>
+    <section id="daily-calendar-panel" aria-labelledby="daily-month" hidden>
+      <div class="daily-month-bar">
+        <button class="secondary-button" id="daily-prev-month" type="button" aria-label="上个月">‹</button>
+        <h3 id="daily-month" aria-live="polite"></h3>
+        <button class="secondary-button" id="daily-next-month" type="button" aria-label="下个月">›</button>
+      </div>
+      <div class="daily-weekdays" aria-hidden="true"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
+      <div class="daily-calendar" id="daily-calendar" role="group" aria-label="每日任务月历"></div>
+      <div class="daily-day-panel">
+        <p id="daily-day-details" role="status"></p>
+        <div class="daily-repair-actions"><strong id="daily-repair-count"></strong><button id="daily-repair" class="secondary-button" type="button" hidden>补救这一天</button></div>
+        <p>同学段后续某天完成双倍题量，可补救一个漏做日。</p>
+      </div>
+    </section>
+    <p id="daily-message" role="status"></p>
+  </dialog>
   <dialog id="study-submit-dialog" class="study-dialog" aria-labelledby="study-submit-title">
     <form id="study-submit-form">
       <h2 id="study-submit-title">确认交卷</h2><p id="study-submit-summary"></p>
@@ -285,7 +328,7 @@
   </dialog>
   <div id="toast" class="toast" role="status" hidden></div>
 
-<script src="./questions.js?v=8e228e3fbdee6d58" defer></script>
-<script src="./app.js?v=8e228e3fbdee6d58" defer></script>
+<script src="./questions.js?v=e1235a94f1f107da" defer></script>
+<script src="./app.js?v=e1235a94f1f107da" defer></script>
 </body>
 </html>
