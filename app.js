@@ -1150,6 +1150,69 @@ function resizePaperTemplate(sections,count){
   return sections.filter((_,index)=>kept.has(index));
 }
 
+function bindPaperTopicShares(dialog,templates){
+  const sections=templates.flatMap(template=>template.sections);
+  const counts=new Map();
+  for(const section of sections){
+    const topic=Number(section.split('.')[0]);
+    counts.set(topic,(counts.get(topic)||0)+1);
+  }
+  $('paper-topic-rows').replaceChildren(...chapterNames.map((name,index)=>{
+    const topic=index+1;
+    const row=document.createElement('tr');
+    const label=document.createElement('th');
+    const percent=document.createElement('td');
+    label.scope='row';label.textContent=`${topic} ${name}`;
+    percent.textContent=`${((counts.get(topic)||0)*100/sections.length).toFixed(2)}%`;
+    row.append(label,percent);
+    return row;
+  }));
+
+  const trigger=$('paper-topic-trigger');
+  const panel=$('paper-topic-shares');
+  const isOpen=()=>panel.matches(':popover-open');
+  let pinned=false,closeTimer;
+
+  function position(){
+    if(!isOpen())return;
+    const anchor=trigger.getBoundingClientRect();
+    const width=panel.offsetWidth,height=panel.offsetHeight;
+    const below=anchor.bottom+6;
+    const top=below+height<=innerHeight-8?below:anchor.top-height-6;
+    panel.style.left=`${Math.max(8,Math.min(anchor.right-width,innerWidth-width-8))}px`;
+    panel.style.top=`${Math.max(8,top)}px`;
+  }
+  function show(){
+    clearTimeout(closeTimer);
+    if(!isOpen())panel.showPopover({source:trigger});
+    position();
+  }
+  function hide(){
+    clearTimeout(closeTimer);
+    pinned=false;
+    if(isOpen())panel.hidePopover();
+  }
+  function leave(event){
+    if(event.pointerType==='mouse')closeTimer=setTimeout(()=>{if(!pinned)hide();},150);
+  }
+  trigger.addEventListener('pointerenter',event=>{if(event.pointerType==='mouse')show();});
+  trigger.addEventListener('pointerleave',leave);
+  panel.addEventListener('pointerenter',()=>clearTimeout(closeTimer));
+  panel.addEventListener('pointerleave',leave);
+  trigger.addEventListener('click',event=>{
+    event.preventDefault();
+    if(pinned)hide();
+    else{pinned=true;show();}
+  });
+  panel.addEventListener('toggle',()=>{
+    trigger.setAttribute('aria-expanded',String(isOpen()));
+    if(!isOpen())pinned=false;
+  });
+  dialog.addEventListener('close',hide);
+  dialog.addEventListener('scroll',position,true);
+  window.addEventListener('resize',position);
+}
+
 function downloadStudyFile(blob,name){
   const url=URL.createObjectURL(blob);
   const link=document.createElement('a');
@@ -1301,6 +1364,7 @@ function createStudyController(chapterTitles){
       assembly=await assemblyRequest;
       renderPaperSections();
       $('paper-style-option').hidden=!assembly.templates.length;
+      if(assembly.templates.length)bindPaperTopicShares(paperDialog,assembly.templates);
       updatePaperMode();
       $('generate-paper').disabled=false;
     }catch(error){
