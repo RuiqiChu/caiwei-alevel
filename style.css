@@ -155,10 +155,15 @@ main{max-width:1690px;margin:0 auto;padding:0 42px}.intro{display:flex;justify-c
 .study-dialog-actions{justify-content:flex-end}
 .study-dialog-actions button{min-height:36px;padding:8px 13px}
 .paper-settings input{width:5.2em}
-#paper-scope{max-height:39vh;overflow:auto;margin-top:12px;display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px;padding:0 5px 4px 0;align-items:start}
-#paper-scope fieldset{min-width:0;border:1px solid var(--line);border-radius:6px;padding:5px 8px}
-#paper-scope legend{font-size:12px;color:var(--green-dark);font-weight:650}
-#paper-scope label{display:flex;align-items:center;min-height:25px;gap:4px}
+.paper-modes{display:flex;flex-wrap:wrap;gap:6px 18px;margin:10px 0;padding:6px 8px 8px;border:1px solid var(--line);border-radius:6px}
+.paper-modes legend,#paper-scope legend,#paper-quotas legend{font-size:12px;color:var(--green-dark);font-weight:650}
+.paper-modes label,#paper-scope label,#paper-quotas label{display:flex;align-items:center;min-height:25px;gap:5px}
+#paper-scope,#paper-quotas{max-height:39vh;overflow:auto;margin-top:12px;display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:8px;padding:0 5px 4px 0;align-items:start}
+#paper-scope fieldset,#paper-quotas fieldset{min-width:0;border:1px solid var(--line);border-radius:6px;padding:5px 8px}
+#paper-quotas{grid-template-columns:repeat(auto-fit,minmax(min(100%,245px),1fr))}
+#paper-quotas label{justify-content:space-between;padding-block:3px}
+#paper-quotas small{display:block;color:var(--muted)}
+#paper-quotas input{width:4.6em;flex:none}
 #paper-setup-error{color:#9a4539;margin-top:8px}
 #report-form label{display:grid;gap:5px;margin-top:10px}
 #report-form textarea{resize:vertical;padding:8px;border:1px solid #aab8ae;border-radius:4px}

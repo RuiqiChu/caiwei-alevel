@@ -1096,6 +1096,60 @@ function shuffled(items){
   return ordered;
 }
 
+function uniquePaperQuestions(questions,identity){
+  const seen=new Set();
+  return questions.filter(question=>{
+    const key=identity(question);
+    if(seen.has(key))return false;
+    seen.add(key);
+    return true;
+  });
+}
+
+function matchPaperSections(sections,pools,identity){
+  const candidates=new Map([...new Set(sections)].map(section=>[
+    section,uniquePaperQuestions(shuffled(pools.get(section)||[]),identity),
+  ]));
+  const assigned=new Map();
+  const questions=[];
+  // Move an earlier slot to another question when two sections share a duplicate group.
+  function assign(index,visited){
+    for(const question of candidates.get(sections[index])){
+      const key=identity(question);
+      if(visited.has(key))continue;
+      visited.add(key);
+      const previous=assigned.get(key);
+      if(previous!==undefined&&!assign(previous,visited))continue;
+      assigned.set(key,index);
+      questions[index]=question;
+      return true;
+    }
+    return false;
+  }
+  return sections.every((_,index)=>assign(index,new Set()))?questions:null;
+}
+
+function resizePaperTemplate(sections,count){
+  if(sections.length===count)return sections;
+  const positions=new Map();
+  sections.forEach((section,index)=>{
+    if(!positions.has(section))positions.set(section,[]);
+    positions.get(section).push(index);
+  });
+  const quotas=[...positions.values()].map(indices=>{
+    const share=indices.length*count;
+    return {indices,number:Math.floor(share/sections.length),remainder:share%sections.length};
+  });
+  const extra=count-quotas.reduce((sum,quota)=>sum+quota.number,0);
+  const ranked=shuffled(quotas).sort((a,b)=>b.remainder-a.remainder);
+  for(const quota of ranked.slice(0,extra))quota.number++;
+  const kept=new Set();
+  for(const {indices,number} of quotas){
+    for(let i=0;i<number;i++)kept.add(indices[Math.floor((i+.5)*indices.length/number)]);
+  }
+  return sections.filter((_,index)=>kept.has(index));
+}
+
 function downloadStudyFile(blob,name){
   const url=URL.createObjectURL(blob);
   const link=document.createElement('a');
@@ -1111,10 +1165,20 @@ function studySource(question){
     markScheme:question.ms_filename,markSchemePage:question.ms_pdf_page};
 }
 
-function createStudyController(){
+function createStudyController(chapterTitles){
   const cache=new Map();
+  const pools=new Map();
+  const quotaInputs=new Map();
+  const capacities=new Map();
+  const paperForm=$('paper-setup-form');
+  const paperDialog=$('paper-setup');
+  const paperError=$('paper-setup-error');
+  const sectionOf=item=>sectionsById.get(item.question_id)||item.chapter_code;
+  const paperNumber=pageBank==='9708-a2'?3:['0625','0620'].includes(pageBank)?2:1;
   let activeLoad,shown=false,index=0,wrongOnly=false,changing=false,submitting=false,exporting=false,exportTimer;
   let reportQuestion=null,reportId=null;
+  let assembly,assemblyRequest;
+  const identity=question=>assembly?.duplicates[question.question_id]??question.question_id;
 
   async function loadQuestions(ids){
     if(ids.some(id=>!cache.has(id))){
@@ -1135,37 +1199,118 @@ function createStudyController(){
 
   function scopedQuestions(){
     const range=new Set([...$('paper-scope').querySelectorAll('input:checked')].map(input=>input.value));
-    return allQuestions.filter(item=>!range.size||range.has(sectionsById.get(item.question_id)));
+    return allQuestions.filter(item=>!range.size||range.has(sectionOf(item)));
   }
 
-  for(const [chapter,name] of chapterNames.entries()){
-    const sections=[...syllabusSections].filter(([code])=>code.startsWith(chapter+1+'.'));
-    if(!sections.length)continue;
-    const group=document.createElement('fieldset');
-    const title=document.createElement('legend');
-    title.textContent=`第 ${chapter+1} 章 · ${name}`;
-    group.append(title);
-    for(const [code,title] of sections){
+  for(const item of allQuestions){
+    const code=sectionOf(item);
+    if(!pools.has(code))pools.set(code,[]);
+    pools.get(code).push(item);
+  }
+  function renderPaperSections(){
+    const groups=new Map();
+    const codes=[...pools.keys()].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
+    for(const code of codes){
+      const chapter=code.match(/^\d+(?=\.)/)?.[0];
+      if(!groups.has(chapter)){
+        const title=chapter?['第 '+chapter+' 章',chapterNames[chapter-1]].filter(Boolean).join(' · '):'其他考点';
+        groups.set(chapter,['paper-scope','paper-quotas'].map(id=>{
+          const fieldset=document.createElement('fieldset');
+          const legend=document.createElement('legend');
+          legend.textContent=title;
+          fieldset.append(legend);
+          $(id).append(fieldset);
+          return fieldset;
+        }));
+      }
+      const [scope,quotas]=groups.get(chapter);
+      const name=syllabusSections.get(code)||topicSummary(chapterTitles[code]);
+      const labelText=[code,name].filter(Boolean).join(' ');
+      const range=document.createElement('label');
+      const checkbox=document.createElement('input');
+      checkbox.type='checkbox';checkbox.value=code;
+      range.append(checkbox,labelText);
+      scope.append(range);
+
+      const capacity=uniquePaperQuestions(pools.get(code),identity).length;
+      capacities.set(code,capacity);
       const label=document.createElement('label');
+      const description=document.createElement('span');
+      const available=document.createElement('small');
+      available.textContent=`可抽 ${capacity} 题`;
+      description.append(labelText,available);
       const input=document.createElement('input');
-      input.type='checkbox';input.value=code;
-      label.append(input,`${code} ${title}`);
-      group.append(label);
+      input.type='number';input.min='0';input.max=String(Math.min(40,capacity));input.placeholder='0';
+      input.dataset.section=code;
+      input.setAttribute('aria-label',`${labelText} 抽题数`);
+      label.append(description,input);
+      quotas.append(label);
+      quotaInputs.set(code,input);
     }
-    $('paper-scope').append(group);
   }
-  function showPool(){
-    $('paper-available').textContent=`可抽 ${scopedQuestions().length} 题`;
-    $('paper-setup-error').hidden=true;
+
+  const instructions={random:'选择主考点所在小节，留空时从全库抽题。',
+    custom:'给要练习的考纲小节填写题数，留空或填 0 则跳过。',
+    style:'按完整 AS 物理 Paper 1 的主考点分布和题序抽题。少于 40 题时按比例缩减。'};
+  const paperMode=()=>paperForm.elements['paper-mode'].value;
+  const requestedQuotas=()=>[...quotaInputs].map(([code,input])=>[code,input.value===''?0:input.valueAsNumber]);
+  const quotaTotal=()=>requestedQuotas().reduce((sum,[,count])=>sum+(Number.isFinite(count)?count:0),0);
+
+  function paperStatus(){
+    const mode=paperMode();
+    if(!assembly)$('paper-available').textContent='';
+    else if(mode==='custom')$('paper-available').textContent=`已选 ${quotaTotal()} / 40 题`;
+    else if(mode==='style')$('paper-available').textContent=`参考 ${assembly.templates.length} 套完整原卷`;
+    else $('paper-available').textContent=`可抽 ${uniquePaperQuestions(scopedQuestions(),identity).length} 题`;
   }
-  $('paper-scope').addEventListener('change',showPool);
-  $('paper-count').addEventListener('input',()=>{
-    const count=$('paper-count').valueAsNumber;
+
+  function suggestMinutes(count){
     if(count>=1&&count<=40)$('paper-minutes').value=Math.ceil(count*fullPaperMinutes/fullPaperCount);
-    $('paper-setup-error').hidden=true;
+  }
+
+  function updatePaperMode(){
+    const mode=paperMode();
+    $('paper-mode-help').textContent=instructions[mode];
+    $('paper-scope').hidden=mode!=='random';
+    $('paper-quotas').hidden=mode!=='custom';
+    $('paper-total-field').hidden=$('paper-count').disabled=mode==='custom';
+    for(const input of quotaInputs.values())input.disabled=mode!=='custom';
+    suggestMinutes(mode==='custom'?quotaTotal():$('paper-count').valueAsNumber);
+    paperStatus();
+    paperError.hidden=true;
+  }
+
+  paperForm.addEventListener('change',event=>{
+    if(event.target.name==='paper-mode')updatePaperMode();
+    if($('paper-scope').contains(event.target)){paperStatus();paperError.hidden=true;}
+  });
+  paperForm.addEventListener('input',event=>{
+    if(event.target.id==='paper-count')suggestMinutes(event.target.valueAsNumber);
+    if($('paper-quotas').contains(event.target)){suggestMinutes(quotaTotal());paperStatus();}
+    paperError.hidden=true;
   });
 
-  async function createSession(items,{mode,minutes=0,section=null}){
+  async function openPaperSetup(){
+    paperError.hidden=true;
+    paperDialog.showModal();
+    if(assembly){paperStatus();return;}
+    $('paper-available').textContent='正在读取可抽题目…';
+    if(assemblyRequest)return;
+    try{
+      assemblyRequest=api('/api/paper-setup');
+      assembly=await assemblyRequest;
+      renderPaperSections();
+      $('paper-style-option').hidden=!assembly.templates.length;
+      updatePaperMode();
+      $('generate-paper').disabled=false;
+    }catch(error){
+      $('paper-available').textContent='';
+      paperError.textContent=error.message||'读取组卷范围失败，请关闭后重试。';
+      paperError.hidden=false;
+    }finally{assemblyRequest=null;}
+  }
+
+  async function createSession(items,{mode,minutes=0,section=null,paperTemplate=null}){
     if(progress.study?.stage==='active'){
       await enterStudy();
       toast('已有一套练习正在进行，交卷后可开始新的一套。');
@@ -1175,7 +1320,7 @@ function createStudyController(){
     const ids=items.map(item=>item.question_id);
     await loadQuestions(ids);
     if(generation!==progress.generation)return;
-    const session={id:crypto.randomUUID(),mode,minutes,section,ids,
+    const session={id:crypto.randomUUID(),mode,minutes,section,ids,paperTemplate,
       stage:mode==='timed'?'ready':'active',answers:{},deadline:null};
     const stored=await progress.changeStudy(current=>current?.stage==='active'?null:{study:session});
     if(stored)await enterStudy();
@@ -1234,8 +1379,8 @@ function createStudyController(){
     const ready=stage==='ready';
     const answered=Object.keys(answers).length;
     const timed=mode==='timed';
-    $('study-title').textContent=timed?(pageBank==='9708-a2'?'Paper 3 限时测验':'Paper 2 限时测验'):`${section} ${syllabusSections.get(section)}专项练习`;
-    $('study-meta').textContent=`${ids.length} 题 · ${timed?`${session.minutes} 分钟`:'即时反馈'}`;
+    $('study-title').textContent=timed?`Paper ${paperNumber} 限时测验`:`${section} ${syllabusSections.get(section)}专项练习`;
+    $('study-meta').textContent=`${session.paperTemplate?'真题风格 · ':''}${ids.length} 题 · ${timed?`${session.minutes} 分钟`:'即时反馈'}`;
     $('study-ready').hidden=!ready;$('study-active').hidden=ready;
     $('study-pdf-actions').hidden=!timed||(!ready&&!review);
     $('study-score').hidden=!review;
@@ -1406,28 +1551,49 @@ function createStudyController(){
   });
 
   $('open-paper-setup').disabled=false;
-  $('open-paper-setup').addEventListener('click',()=>{showPool();$('paper-setup').showModal();});
-  $('paper-setup-form').addEventListener('submit',async event=>{
+  $('open-paper-setup').addEventListener('click',openPaperSetup);
+  paperForm.addEventListener('submit',async event=>{
     event.preventDefault();
-    const help=$('paper-setup-error');
-    const action=event.submitter;
-    const pool=scopedQuestions();
-    const count=$('paper-count').valueAsNumber;
+    const action=$('generate-paper');
+    if(!assembly||action.disabled)return;
+    const mode=paperMode();
+    const count=mode==='custom'?quotaTotal():$('paper-count').valueAsNumber;
     const minutes=$('paper-minutes').valueAsNumber;
-    if(!Number.isInteger(count)||count<1||count>40||!Number.isInteger(minutes)||minutes<1||minutes>180){
-      help.textContent='请输入 1–40 道题及 1–180 分钟。';help.hidden=false;
-      return;
-    }
-    if(count>pool.length){
-      help.textContent=`范围内只有 ${pool.length} 题。请选择更少题数或扩大范围。`;help.hidden=false;
-      return;
-    }
     action.disabled=true;
     try{
-      await createSession(shuffled(pool).slice(0,count),{mode:'timed',minutes});
-      if($('paper-setup').open)$('paper-setup').close();
+      if(!Number.isInteger(count)||count<1||count>40||!Number.isInteger(minutes)||minutes<1||minutes>180){
+        throw new Error('试卷须有 1–40 道题，限时须在 1–180 分钟内。');
+      }
+      let chosen,paperTemplate;
+      if(mode==='custom'){
+        const slots=[];
+        for(const [code,quota] of requestedQuotas()){
+          if(!Number.isInteger(quota)||quota<0||quota>capacities.get(code)){
+            throw new Error(`${code} 可抽 ${capacities.get(code)} 道不同的题，请调整题数。`);
+          }
+          for(let i=0;i<quota;i++)slots.push(code);
+        }
+        chosen=matchPaperSections(shuffled(slots),pools,identity);
+        if(!chosen)throw new Error('所选小节之间有重复题，无法同时满足这些题数。请减少部分小节的题数。');
+      }else if(mode==='style'){
+        for(const template of shuffled(assembly.templates)){
+          chosen=matchPaperSections(resizePaperTemplate(template.sections,count),pools,identity);
+          if(!chosen)continue;
+          paperTemplate=template.paper;
+          break;
+        }
+        if(!chosen)throw new Error('真题样本的部分小节题量不足，请减少试卷题数后重试。');
+      }else{
+        const available=uniquePaperQuestions(shuffled(scopedQuestions()),identity);
+        if(count>available.length){
+          throw new Error(`范围内可抽 ${available.length} 道不同的题。请减少题数或扩大范围。`);
+        }
+        chosen=available.slice(0,count);
+      }
+      await createSession(chosen,{mode:'timed',minutes,paperTemplate});
+      if(paperDialog.open)paperDialog.close();
       if(shown)$('study-title').focus({preventScroll:true});
-    }catch(error){help.textContent=error.message;help.hidden=false;}
+    }catch(error){paperError.textContent=error.message;paperError.hidden=false;}
     finally{action.disabled=false;}
   });
   $('section-accuracy').addEventListener('click',event=>{
@@ -1881,6 +2047,7 @@ async function loadQuestionDetails(rows) {
 async function api(path){
   const url=new URL(path,'https://offline.invalid');
   if(url.pathname==='/api/overview')return offlineBank.overview;
+  if(url.pathname==='/api/paper-setup')return offlineBank.paper_setup??{duplicates:{},templates:[]};
   if(url.pathname==='/api/project-review'){
     const detail=offlineBank.review_details[url.searchParams.get('id')];
     if(!practiceTools.testMode()||state.view!=='classification'||!detail?.project_review)throw new Error('未找到该复核题目');
@@ -2535,7 +2702,7 @@ async function init(){
     buildRandomRanges(info.chapters,info.chapter_titles);
     for(const year of info.years){const option=document.createElement('option');option.value=year;option.textContent=year+'年';$('year-filter').append(option);}
     state.selected=progress.lastId;
-    studyController=createStudyController();
+    studyController=createStudyController(info.chapter_titles);
     paintProgress();updateViewButtons();await loadList({remember:false});
     const selected=$('row-'+state.selected);
     if(selected){
