@@ -327,6 +327,7 @@ const practiceStore = 'practice';
 const asPracticeStore = 'practice-9702-as';
 const preferenceStore = 'preferences';
 const dailyStore = 'daily-progress';
+const accountOutboxStore = 'account-outbox';
 const preferenceKey = 'interface';
 const bankStores = {'0625':practiceStore,'9702-as':asPracticeStore,'0620':'practice-0620','9701-as':'practice-9701-as','0455':'practice-0455','9708-as':'practice-9708-as','9708-a2':'practice-9708-a2'};
 const defaultPreferences = Object.freeze({bank:'9702-as',removeCorrect:true,revision:0});
@@ -358,11 +359,11 @@ function nextPracticeRecord(previous,{id,option,isCorrect},removeCorrect=true){
     repeatCorrect:split.repeatCorrect+Number(Boolean(previous)&&isCorrect)};
 }
 
-function openProgressDatabase(name){
+function openProgressDatabase(name,account=false){
   return new Promise((resolve,reject)=>{
     let timedOut=false;
     let blockedTimer;
-    const request=indexedDB.open(name,10);
+    const request=indexedDB.open(name,account?11:10);
     request.onupgradeneeded=event=>{
       // Keep version 1 records. The reset marker is added only when resetting.
       if(!event.oldVersion)request.result.createObjectStore(practiceStore,{keyPath:'id'});
@@ -376,6 +377,7 @@ function openProgressDatabase(name){
       if(event.oldVersion<8)request.result.createObjectStore(bankStores['9708-as'],{keyPath:'id'});
       if(event.oldVersion<9)request.result.createObjectStore(bankStores['9708-a2'],{keyPath:'id'});
       if(event.oldVersion<10)request.result.createObjectStore(dailyStore,{keyPath:'id'});
+      if(account&&event.oldVersion<11)request.result.createObjectStore(accountOutboxStore,{keyPath:'id'});
     };
     request.onsuccess=()=>{
       clearTimeout(blockedTimer);
@@ -416,7 +418,7 @@ class PracticeProgress {
 
   async open(){
     try{
-      this.database=await openProgressDatabase(this.name);
+      this.database=await openProgressDatabase(this.name,Boolean(this.account));
       const [rows,settings]=await Promise.all([
         this.transact('readonly',store=>store.getAll()),
         this.transact('readonly',store=>store.get(preferenceKey),preferenceStore),
@@ -492,6 +494,7 @@ class PracticeProgress {
     const stores=[this.store];
     if(readPreferences)stores.push(preferenceStore);
     if(writeDaily)stores.push(dailyStore);
+    if(writeDaily&&this.account)stores.push(accountOutboxStore);
     await this.transact('readwrite',(store,transaction)=>{
       const request=store.get(resetKey);
       request.onsuccess=()=>{
@@ -556,6 +559,7 @@ class PracticeProgress {
           request.onsuccess=()=>{
             updated=apply(request.result,preferences);
             store.put(updated);
+            this.queueAccountAttempts?.(transaction,[{id,option,isCorrect}],preferences.removeCorrect);
             recordDailyQuestions(transaction,date,this.bank,[id],receipt=>{dailyReceipt=receipt;});
           };
         },true,true);
@@ -588,6 +592,7 @@ class PracticeProgress {
           study={...result.study,revision:(authoritative?.revision||0)+1};
           store.put({id:studyKey,value:study});
           const attempts=result.attempts||[];
+          this.queueAccountAttempts?.(transaction,attempts,preferences.removeCorrect);
           recordDailyQuestions(transaction,date,this.bank,attempts.map(attempt=>attempt.id),receipt=>{dailyReceipt=receipt;});
           for(const attempt of attempts){
             const lookup=store.get(attempt.id);
@@ -2246,6 +2251,8 @@ function createPracticeTools({getQuestion, onCollectionChange, onModeChange, not
   const isFavorite = id => read('favorite:' + id) === '1';
   const needsClassification = id => read('classification:' + id) === '1';
   const voteButtons = [...$('difficulty-buttons').querySelectorAll('button')];
+  const voteLabels = new Map(voteButtons.map(button => [Number(button.value), button.textContent]));
+  const endpoint = () => typeof ratingEndpoint === 'function' ? ratingEndpoint() : ratingEndpoint;
 
   function getVoterId() {
     if (!voterId) voterId = read('voter');
@@ -2258,7 +2265,7 @@ function createPracticeTools({getQuestion, onCollectionChange, onModeChange, not
   }
 
   async function sendRating(id, score) {
-    const url = new URL(ratingEndpoint, location.href);
+    const url = new URL(endpoint(), location.href);
     url.searchParams.set('question', id);
     url.searchParams.set('voter', getVoterId());
     const options = {cache: 'no-store', signal: AbortSignal.timeout(10000)};
@@ -2280,9 +2287,9 @@ function createPracticeTools({getQuestion, onCollectionChange, onModeChange, not
     }
     const label = $('difficulty-summary');
     if (entry?.message) label.textContent = entry.message;
-    else if (!ratingEndpoint) {
+    else if (!endpoint()) {
       label.textContent = entry?.myScore
-        ? `本机试评 · 已选 ${entry.myScore} / 5`
+        ? `本机试评 · 已选 ${voteLabels.get(entry.myScore)}`
         : '本机试评 · 评分汇总尚未接通';
     } else if (entry?.loading) label.textContent = '正在读取评分…';
     else if (entry?.count) label.textContent = `平均难度 ${entry.average.toFixed(1)} / 5 · ${entry.count} 人评分`;
@@ -2305,7 +2312,7 @@ function createPracticeTools({getQuestion, onCollectionChange, onModeChange, not
   async function vote(id, score) {
     const entry = ratings.get(id) || {};
     if (entry.saving || entry.loading) return;
-    if (!ratingEndpoint) {
+    if (!endpoint()) {
       if (save('rating:' + id, String(score))) entry.myScore = score;
       else entry.message = '浏览器无法保存试评分。';
       ratings.set(id, entry);
@@ -2349,7 +2356,7 @@ function createPracticeTools({getQuestion, onCollectionChange, onModeChange, not
     const nextRating = answered ? id : null;
     $('difficulty-rating').hidden = !nextRating;
     if (nextRating && ratingId !== nextRating) {
-      if (ratingEndpoint) {
+      if (endpoint()) {
         const entry = ratings.get(nextRating);
         if (!entry?.loading && !entry?.saving) void loadRating(nextRating);
       } else {
