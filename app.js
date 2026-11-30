@@ -481,8 +481,8 @@ class PracticeProgress {
     if(study&&generation===this.generation)this.acceptStudy(study,records||[]);
   }
 
-  notifyDailyChange(){
-    this.onDailyChange?.();
+  notifyDailyChange(receipt){
+    this.onDailyChange?.(receipt);
     this.channel?.postMessage({dailyChanged:true});
   }
 
@@ -547,7 +547,7 @@ class PracticeProgress {
     const generation=this.generation;
     const apply=(previous,preferences)=>nextPracticeRecord(previous,{id,option,isCorrect},preferences.removeCorrect);
     const date=dailyToday();
-    let updated,dailyChanged=false;
+    let updated,dailyReceipt;
     if(this.persistent){
       try{
         // The read and increment share one transaction, including across tabs.
@@ -556,17 +556,17 @@ class PracticeProgress {
           request.onsuccess=()=>{
             updated=apply(request.result,preferences);
             store.put(updated);
-            recordDailyQuestions(transaction,date,this.bank,[id],()=>{dailyChanged=true;});
+            recordDailyQuestions(transaction,date,this.bank,[id],receipt=>{dailyReceipt=receipt;});
           };
         },true,true);
         if(!saved)return;
       }catch{
         this.useMemory();
         updated=null;
-        dailyChanged=false;
+        dailyReceipt=null;
       }
     }
-    if(dailyChanged)this.notifyDailyChange();
+    if(dailyReceipt)this.notifyDailyChange(dailyReceipt);
     if(generation!==this.generation)return;
     updated??=apply(this.records.get(id),this.preferences);
     this.receive(updated);
@@ -576,7 +576,7 @@ class PracticeProgress {
   async changeStudy(change){
     const generation=this.generation;
     const date=dailyToday();
-    let study,authoritative,dailyChanged=false;
+    let study,authoritative,dailyReceipt;
     const records=[];
     if(this.persistent){
       const saved=await this.writeCurrent(generation,(store,preferences,transaction)=>{
@@ -588,7 +588,7 @@ class PracticeProgress {
           study={...result.study,revision:(authoritative?.revision||0)+1};
           store.put({id:studyKey,value:study});
           const attempts=result.attempts||[];
-          recordDailyQuestions(transaction,date,this.bank,attempts.map(attempt=>attempt.id),()=>{dailyChanged=true;});
+          recordDailyQuestions(transaction,date,this.bank,attempts.map(attempt=>attempt.id),receipt=>{dailyReceipt=receipt;});
           for(const attempt of attempts){
             const lookup=store.get(attempt.id);
             lookup.onsuccess=()=>{
@@ -598,7 +598,7 @@ class PracticeProgress {
           }
         };
       },true,true);
-      if(dailyChanged)this.notifyDailyChange();
+      if(dailyReceipt)this.notifyDailyChange(dailyReceipt);
       if(!saved)return this.study;
     }else{
       authoritative=this.study;
@@ -747,6 +747,207 @@ function renderAccuracyRows(list,entries,selected){
 
 'use strict';
 
+const learningPlanPresets=new Map([
+  [10,'十步芳草 · 旬日功'],[12,'十二时辰 · 惜阴录'],[14,'十四夜 · 望舒蓄'],
+  [15,'十五望 · 折桂令'],[18,'十八学士 · 瀛洲集'],[21,'三七廿一 · 破壁丹'],
+  [24,'二十四节气 · 候应集'],[28,'二十八宿 · 经纬图'],[30,'三十而励 · 少年游'],
+  [36,'三十六计 · 破局篇'],[40,'四十明辨 · 格物志'],[45,'九五乾元 · 飞龙篇'],
+  [49,'七七四十九 · 炼真金'],[50,'大衍之数 · 探微录'],[60,'一甲子 · 归真纪'],
+  [64,'八八六十四 · 演周易'],[72,'七十二变 · 化龙池'],[81,'九九消寒 · 梅花开'],
+  [90,'九十春光 · 登科记'],[99,'九九重阳 · 凌绝顶'],[100,'百日筑基 · 跃龙门'],
+]);
+const learningSubjects={physics:'物理',chemistry:'化学',economics:'经济'};
+const learningBankSubjects={'0625':'physics','9702-as':'physics','0620':'chemistry','9701-as':'chemistry',
+  '0455':'economics','9708-as':'economics','9708-a2':'economics'};
+const learningPlanStatus={active:'进行中',complete:'计划已完成',expired:'已到期',stopped:'已结束'};
+
+function learningPlanTitle(duration){
+  return learningPlanPresets.get(duration)||`${duration} 天学习计划`;
+}
+
+function learningPlanOnDay(plans,day){
+  const plan=plans.at(-1);
+  return plan&&!plan.stopped&&plan.start<=day&&day<=plan.end?plan:null;
+}
+
+function learningPlanDay(plan,record){
+  const counts={};
+  for(const bank of Object.values(record?.questions||{})){
+    const subject=learningBankSubjects[bank];
+    if(dailyBankLevels[bank]===plan.level&&Object.hasOwn(plan.goals,subject))counts[subject]=(counts[subject]||0)+1;
+  }
+  const subjects=Object.entries(plan.goals).map(([subject,quota])=>({subject,quota,count:counts[subject]||0}));
+  const goal=subjects.reduce((sum,row)=>sum+row.quota,0);
+  const credited=subjects.reduce((sum,row)=>sum+Math.min(row.count,row.quota),0);
+  return {subjects,goal,credited,done:credited===goal};
+}
+
+function learningPlanProgress(plan,state,today){
+  if(plan.stopped)return {status:'stopped',completedDays:plan.stopped.completedDays,today:null};
+  let completedDays=0;
+  for(const [day,record] of state.days){
+    if(day>=plan.start&&day<=plan.end&&day<=today&&learningPlanDay(plan,record).done)completedDays++;
+  }
+  const status=completedDays===plan.duration?'complete':today>plan.end?'expired':'active';
+  const current=plan.start<=today&&today<=plan.end?learningPlanDay(plan,state.days.get(today)):null;
+  return {status,completedDays,today:current};
+}
+
+function createLearningPlan(state,today,details,availableBanks){
+  const previous=state.plans.at(-1);
+  if(previous&&learningPlanProgress(previous,state,today).status==='active')throw new Error('已有一项进行中的学习计划。');
+  const {level,duration,goals}=details;
+  if(!Number.isSafeInteger(duration)||duration<1)throw new Error('请输入有效的计划天数。');
+  let end;
+  try{end=shiftDailyDate(today,duration-1);}catch{throw new Error('计划结束日期超出可用范围。');}
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(end)||end<today)throw new Error('计划结束日期超出可用范围。');
+  const eligible=new Set(availableBanks.filter(bank=>dailyBankLevels[bank]===level).map(bank=>learningBankSubjects[bank]));
+  const quotas=Object.entries(goals);
+  if(!quotas.length||quotas.some(([subject,count])=>!eligible.has(subject)||!Number.isSafeInteger(count)||count<1)){
+    throw new Error('请为所选学段至少一门科目填写正整数题量。');
+  }
+  if(!Number.isSafeInteger(quotas.reduce((sum,[,count])=>sum+count,0)))throw new Error('每日总题量超出可用范围。');
+  const plan={id:crypto.randomUUID(),start:today,end,level,duration,goals};
+  return {id:dailySettingsId,history:state.history,plans:[...state.plans,plan]};
+}
+
+function stopLearningPlan(state,id,today){
+  const plan=state.plans.at(-1);
+  const progress=plan&&learningPlanProgress(plan,state,today);
+  if(plan?.id!==id||progress?.status!=='active')throw new Error('计划状态已更新，请重新查看。');
+  const stopped={date:today,completedDays:progress.completedDays};
+  return {id:dailySettingsId,history:state.history,plans:[...state.plans.slice(0,-1),{...plan,stopped}]};
+}
+
+function createLearningPlanController(progress,availableBanks){
+  const card=$('learning-plan-card');
+  const dialog=$('learning-plan-dialog');
+  const form=$('learning-plan-form');
+  const levelInput=$('plan-level');
+  const durationInput=$('plan-duration');
+  const customDuration=$('plan-custom-duration');
+  const message=$('plan-message');
+  const subjectInputs=[...form.querySelectorAll('[data-plan-subject]')];
+  let state=readDailyRows([]),day=dailyToday(),editing=false,busy=false,confirming=false;
+
+  for(const option of levelInput.options){
+    option.disabled=!availableBanks.some(bank=>dailyBankLevels[bank]===option.value);
+  }
+  for(const [duration,title] of learningPlanPresets){
+    durationInput.add(new Option(`${duration} 天 · ${title}`,String(duration)),durationInput.options[durationInput.options.length-1]);
+  }
+  durationInput.value='30';
+
+  function updateFields(){
+    const allowed=new Set(availableBanks.filter(bank=>dailyBankLevels[bank]===levelInput.value)
+      .map(bank=>learningBankSubjects[bank]));
+    for(const input of subjectInputs)input.disabled=input.closest('label').hidden=!allowed.has(input.dataset.planSubject);
+    customDuration.disabled=$('plan-custom-duration-field').hidden=durationInput.value!=='custom';
+  }
+
+  function showPlanEditor(){
+    editing=true;
+    form.reset();
+    levelInput.value=dailyLevelOn(state.history,day)||dailyBankLevels[progress.bank];
+    if(levelInput.selectedOptions[0]?.disabled)levelInput.selectedIndex=[...levelInput.options].findIndex(option=>!option.disabled);
+    durationInput.value='30';
+    updateFields();
+    render(state,day);
+  }
+
+  function render(next,today){
+    state=next;day=today;card.hidden=false;
+    const plan=state.plans.at(-1);
+    const result=plan&&learningPlanProgress(plan,state,today);
+    const active=result?.status==='active';
+    const summary=$('plan-card-summary');
+    const cardText=plan?[
+      learningPlanTitle(plan.duration),
+      result.today?.done?'今日计划已完成':result.today?`今日 ${result.today.credited} / ${result.today.goal} 题`:null,
+      `${result.completedDays} / ${plan.duration} 天`,
+      active?null:learningPlanStatus[result.status],
+    ].filter(Boolean).join(' · '):'自选各科每日题量和计划天数';
+    if(summary.textContent!==cardText)summary.textContent=cardText;
+    $('learning-plan-open').textContent=plan?'查看计划':'制定计划';
+    $('learning-plan-open').disabled=!progress.persistent;
+    if(!dialog.open)return;
+
+    form.hidden=active||!editing;
+    $('plan-create').disabled=busy||!progress.persistent;
+    $('plan-new').hidden=active||editing||!plan;
+    $('plan-overview').hidden=!plan;
+    $('plan-end').hidden=!active||confirming;
+    $('plan-end-confirmation').hidden=!active||!confirming;
+    $('plan-confirm-end').disabled=busy;
+    if(plan){
+      $('plan-title').textContent=learningPlanTitle(plan.duration);
+      $('plan-period').textContent=`${plan.level} · ${plan.start} 至 ${plan.stopped?.date||plan.end} · ${learningPlanStatus[result.status]}`;
+      $('plan-total-label').textContent=`总体 · ${result.completedDays} / ${plan.duration} 天达标`;
+      const total=$('plan-total-meter');
+      total.max=plan.duration;total.value=result.completedDays;
+      $('plan-today').hidden=!result.today;
+      if(result.today){
+        const {goal,credited,subjects,done}=result.today;
+        $('plan-today-label').textContent=done?`今日计划已完成 · ${credited} / ${goal} 题`:`今日 · ${credited} / ${goal} 题`;
+        const meter=$('plan-today-meter');
+        meter.max=goal;meter.value=credited;
+        $('plan-subject-progress').replaceChildren(...subjects.map(({subject,count,quota})=>{
+          const row=document.createElement('li');
+          row.textContent=`${learningSubjects[subject]} ${count} / ${quota} 题${count>=quota?' · 已达标':''}`;
+          return row;
+        }));
+      }
+    }
+    const history=state.plans.slice(0,-1).reverse();
+    $('plan-history').hidden=!history.length;
+    $('plan-history-list').replaceChildren(...history.map(previous=>{
+      const row=document.createElement('li');
+      const result=learningPlanProgress(previous,state,today);
+      row.textContent=`${learningPlanTitle(previous.duration)} · ${previous.level} · ${previous.start} · ${result.completedDays} / ${previous.duration} 天 · ${learningPlanStatus[result.status]}`;
+      return row;
+    }));
+  }
+
+  async function update(change,confirmation){
+    if(busy||!progress.persistent)return;
+    busy=true;message.textContent='';render(state,day);
+    try{
+      await changeDailyRows(progress,change);
+      editing=confirming=false;
+      message.textContent=confirmation;
+    }catch(error){message.textContent=error.message||'保存失败，请重试。';}
+    finally{busy=false;render(state,day);}
+  }
+
+  $('learning-plan-open').addEventListener('click',()=>{
+    editing=confirming=false;message.textContent='';
+    dialog.showModal();
+    if(state.plans.length)render(state,day);
+    else showPlanEditor();
+  });
+  $('learning-plan-close').addEventListener('click',()=>dialog.close());
+  $('plan-new').addEventListener('click',()=>{message.textContent='';showPlanEditor();});
+  levelInput.addEventListener('change',updateFields);
+  durationInput.addEventListener('change',updateFields);
+  form.addEventListener('submit',event=>{
+    event.preventDefault();
+    const duration=durationInput.value==='custom'?customDuration.valueAsNumber:Number(durationInput.value);
+    const goals=Object.fromEntries(subjectInputs.filter(input=>!input.disabled&&input.valueAsNumber>0)
+      .map(input=>[input.dataset.planSubject,input.valueAsNumber]));
+    const details={level:levelInput.value,duration,goals};
+    void update((latest,today)=>[createLearningPlan(latest,today,details,availableBanks)],'学习计划已开始。');
+  });
+  $('plan-end').addEventListener('click',()=>{confirming=true;render(state,day);$('plan-cancel-end').focus();});
+  $('plan-cancel-end').addEventListener('click',()=>{confirming=false;render(state,day);$('plan-end').focus();});
+  $('plan-confirm-end').addEventListener('click',()=>{
+    const id=state.plans.at(-1)?.id;
+    void update((latest,today)=>[stopLearningPlan(latest,id,today)],'已结束计划，达标记录已保留。');
+  });
+  return {render};
+}
+
+'use strict';
+
 const dailySettingsId='levels';
 const dailyGoals={IGCSE:20,AS:10,A2:10};
 const dailyBankLevels={'0625':'IGCSE','9702-as':'AS','0620':'IGCSE','9701-as':'AS','0455':'IGCSE','9708-as':'AS','9708-a2':'A2'};
@@ -768,8 +969,24 @@ function dailyLevelOn(history,day){
 }
 
 function readDailyRows(rows){
-  return {history:rows.find(row=>row.id===dailySettingsId)?.history||[],
+  const settings=rows.find(row=>row.id===dailySettingsId);
+  return {history:settings?.history||[],plans:settings?.plans||[],
     days:new Map(rows.filter(row=>row.id!==dailySettingsId).map(row=>[row.id,row]))};
+}
+
+async function changeDailyRows(progress,change){
+  let failure;
+  await progress.transact('readwrite',store=>{
+    const request=store.getAll();
+    request.onsuccess=()=>{
+      let rows;
+      try{rows=change(readDailyRows(request.result),dailyToday());}
+      catch(error){failure=error;return;}
+      for(const row of rows)store.put(row);
+    };
+  },dailyStore);
+  if(failure)throw failure;
+  progress.notifyDailyChange();
 }
 
 function recordDailyQuestions(transaction,day,bank,ids,onChange){
@@ -777,7 +994,8 @@ function recordDailyQuestions(transaction,day,bank,ids,onChange){
   const store=transaction.objectStore(dailyStore);
   const settings=store.get(dailySettingsId);
   settings.onsuccess=()=>{
-    if(!dailyLevelOn(settings.result?.history||[],day))return;
+    const plan=learningPlanOnDay(settings.result?.plans||[],day);
+    if(!dailyLevelOn(settings.result?.history||[],day)&&!plan)return;
     const request=store.get(day);
     request.onsuccess=()=>{
       const row=request.result||{id:day};
@@ -788,7 +1006,11 @@ function recordDailyQuestions(transaction,day,bank,ids,onChange){
         questions[id]=bank;
         changed=true;
       }
-      if(changed){store.put({...row,questions});onChange();}
+      if(!changed)return;
+      const next={...row,questions};
+      const completedPlan=plan&&!learningPlanDay(plan,row).done&&learningPlanDay(plan,next).done;
+      store.put(next);
+      onChange({completedPlan:completedPlan?learningPlanTitle(plan.duration):null});
     };
   };
 }
@@ -829,7 +1051,7 @@ function scheduleDailyLevel(state,level,today){
   const current=dailyLevelOn(state.history,today);
   const history=state.history.filter(setting=>setting.from<=today);
   if(level!==current)history.push({from:current?shiftDailyDate(today,1):today,level});
-  return {id:dailySettingsId,history};
+  return {id:dailySettingsId,history,plans:state.plans};
 }
 
 function repairDailyRecords(state,day,today){
@@ -848,6 +1070,7 @@ function createDailyController(progress,availableBanks){
   const save=$('daily-save-level');
   const repair=$('daily-repair');
   const message=$('daily-message');
+  const learningPlan=createLearningPlanController(progress,availableBanks);
   const levels=new Set(availableBanks.map(bank=>dailyBankLevels[bank]));
   for(const option of levelInput.options)if(option.value)option.disabled=!levels.has(option.value);
   let state=readDailyRows([]),day=dailyToday(),month=day.slice(0,7),selected=day;
@@ -911,6 +1134,7 @@ function createDailyController(progress,availableBanks){
     $('daily-level-status').textContent=future?`${future.level} 将于 ${future.from} 生效。`:task?`当前学段 ${task.level}。学段修改次日生效。`:'';
     $('daily-calendar-panel').hidden=!task;
     if(task&&dialog.open)renderCalendar(today);
+    learningPlan.render(state,today);
   }
 
   async function refresh(){
@@ -936,21 +1160,10 @@ function createDailyController(progress,availableBanks){
     if(busy||!progress.persistent)return;
     busy=true;save.disabled=repair.disabled=levelInput.disabled=true;
     message.textContent='';
-    let failure;
     try{
-      await progress.transact('readwrite',store=>{
-        const request=store.getAll();
-        request.onsuccess=()=>{
-          let rows;
-          try{rows=change(readDailyRows(request.result),dailyToday());}
-          catch(error){failure=error;return;}
-          for(const row of rows)store.put(row);
-        };
-      },dailyStore);
-      if(failure)throw failure;
+      await changeDailyRows(progress,change);
       message.textContent=confirmation;
-      progress.notifyDailyChange();
-    }catch(error){message.textContent=failure?.message||'保存失败，请重试。';}
+    }catch(error){message.textContent=error.message||'保存失败，请重试。';}
     finally{busy=false;await refresh();}
   }
 
@@ -990,7 +1203,10 @@ function createDailyController(progress,availableBanks){
     const date=selected;
     void update((latest,today)=>repairDailyRecords(latest,date,today),`已补救 ${date}。`);
   });
-  progress.onDailyChange=refresh;
+  progress.onDailyChange=receipt=>{
+    if(receipt?.completedPlan)toast(`今日计划已完成 · ${receipt.completedPlan}`);
+    void refresh();
+  };
   window.addEventListener('focus',refresh);
   setInterval(()=>{if(day!==dailyToday())void refresh();},30000);
   void refresh();

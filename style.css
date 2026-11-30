@@ -149,12 +149,13 @@ main{max-width:1690px;margin:0 auto;padding:0 42px}.intro{display:flex;justify-c
 .study-dialog::backdrop{background:#20343a70}
 .study-dialog h2{font-size:18px;margin:0 0 8px}
 .study-dialog p{line-height:1.6;font-size:13px;overflow-wrap:anywhere}
-.daily-task{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 15px;margin-bottom:15px;border:1px solid var(--line);border-radius:8px;background:#fcfcfa}
+.practice-routines{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin-bottom:15px}
+.daily-task{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 15px;border:1px solid var(--line);border-radius:8px;background:#fcfcfa}
 .daily-overview{min-width:0;flex:1}
 .daily-overview h2{font-size:14px;margin-bottom:3px}
-#daily-summary{font-size:12px;color:var(--green-dark);line-height:1.5}
+#daily-summary,#plan-card-summary{font-size:12px;color:var(--green-dark);line-height:1.5}
 #daily-meter{display:block;width:min(100%,200px);height:6px;accent-color:var(--green);margin-top:6px}
-#daily-open{min-height:36px;padding:6px 10px;white-space:nowrap}
+#daily-open,#learning-plan-open{min-height:36px;padding:6px 10px;white-space:nowrap}
 .daily-dialog.study-dialog{width:min(480px,calc(100vw - 20px))}
 .daily-dialog-header,.daily-month-bar,.daily-repair-actions{display:flex;align-items:center;justify-content:space-between;gap:8px}
 .daily-dialog-header h2{margin:0}
@@ -183,6 +184,28 @@ button.daily-day{border-color:var(--line);background:#fafaf7}
 #daily-repair{min-height:32px;padding:4px 9px}
 #daily-message{margin-top:6px;color:var(--green-dark)}
 #daily-message:empty{display:none}
+.learning-plan-dialog.study-dialog{width:min(510px,calc(100vw - 20px))}
+.learning-plan-form,.plan-overview{display:grid;gap:10px;margin-top:10px}
+.plan-setup-fields,.plan-goal-fields{display:flex;gap:8px 12px;flex-wrap:wrap}
+.plan-setup-fields label,.plan-goal-fields label{display:grid;gap:4px;min-width:0}
+.plan-setup-fields select,.learning-plan-form input{min-height:36px;padding:4px 8px;background:#fff;border:1px solid var(--line);border-radius:5px;max-width:100%}
+.learning-plan-form input{width:5.5em}
+.plan-goals{margin:0;padding:8px 10px;border:1px solid var(--line);border-radius:6px}
+.plan-goals legend{font-weight:600;font-size:13px}
+.plan-goals p,#plan-period{color:#516463}
+.learning-plan-dialog .primary-button,.learning-plan-dialog .secondary-button{justify-self:start;min-height:34px;padding:5px 10px}
+.plan-overview h3{margin:0;font-size:17px;font-family:var(--serif);color:var(--green-dark)}
+.plan-meter-row{display:grid;gap:5px}
+.plan-meter-row label{color:var(--green-dark);font-weight:600}
+.plan-meter-row progress{width:100%;height:8px;accent-color:var(--green)}
+.plan-subject-progress,.plan-history ul{margin:0;padding-left:1.4em;font-size:12px;line-height:1.7}
+.plan-end-confirmation{padding:8px;border-radius:5px;background:#f6f5f1}
+.plan-end-confirmation p{margin-bottom:5px}
+#plan-end{justify-self:start;min-height:32px}
+#plan-new,.plan-history,#plan-message{margin-top:10px}
+.plan-history summary{cursor:pointer}
+#plan-message:empty{display:none}
+@media(max-width:640px){.practice-routines{grid-template-columns:1fr;gap:7px}}
 @media(max-width:420px){.daily-dialog.study-dialog{padding:12px}.daily-weekdays,.daily-calendar{gap:3px}}
 .study-dialog label,.paper-settings{font-size:13px}
 .study-dialog input,.study-dialog select,.study-dialog textarea,.section-priority select{font:inherit;color:inherit}

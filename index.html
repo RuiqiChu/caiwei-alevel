@@ -6,8 +6,9 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <meta name="description" content="采薇alevel课堂。按考纲练习 Cambridge 物理、化学和经济选择题。">
   <title>采薇alevel课堂</title>
-  <link rel="stylesheet" href="./style.css?v=e1235a94f1f107da">
+  <link rel="stylesheet" href="./style.css?v=6a2ba8d35d55d387">
   
+
 
 
 
@@ -28,7 +29,7 @@
         <div class="classroom-subnav">
           <a href="./?bank=0625" data-site-bank="0625">IGCSE</a>
           <a href="./?bank=9702-as" data-site-bank="9702-as">AS</a>
-          <a href="./pages/lab.html?v=e1235a94f1f107da">交互实验室</a>
+          <a href="./pages/lab.html?v=6a2ba8d35d55d387">交互实验室</a>
         </div>
       </details>
       <details name="classroom-subject" data-subject="chemistry">
@@ -61,6 +62,7 @@
       <button class="primary-button" type="button" id="open-paper-setup" disabled>组卷与限时测验</button>
       <button class="secondary-button" type="button" id="resume-study" hidden>继续测验</button>
     </nav>
+    <div class="practice-routines">
     <section class="daily-task" id="daily-task" aria-labelledby="daily-title" hidden>
       <div class="daily-overview">
         <h2 id="daily-title">每日任务</h2>
@@ -69,6 +71,14 @@
       </div>
       <button id="daily-open" class="secondary-button" type="button" aria-haspopup="dialog">设置学段</button>
     </section>
+    <section class="daily-task" id="learning-plan-card" aria-labelledby="learning-plan-heading" hidden>
+      <div class="daily-overview">
+        <h2 id="learning-plan-heading">学习计划</h2>
+        <p id="plan-card-summary" role="status"></p>
+      </div>
+      <button id="learning-plan-open" class="secondary-button" type="button" aria-haspopup="dialog">制定计划</button>
+    </section>
+    </div>
     <details class="learning-progress" id="learning-progress">
       <summary><span id="progress-label">学习进度 · 六章正确率</span><span id="progress-summary">已做 0 题</span></summary>
       <div class="progress-body">
@@ -287,6 +297,51 @@
     </section>
     <p id="daily-message" role="status"></p>
   </dialog>
+  <dialog id="learning-plan-dialog" class="study-dialog learning-plan-dialog" aria-labelledby="learning-plan-dialog-title">
+    <div class="daily-dialog-header">
+      <h2 id="learning-plan-dialog-title">学习计划</h2>
+      <button id="learning-plan-close" class="text-button" type="button">关闭</button>
+    </div>
+    <form id="learning-plan-form" class="learning-plan-form" hidden>
+      <div class="plan-setup-fields">
+        <label>学段 <select id="plan-level" required><option value="IGCSE">IGCSE</option><option value="AS">AS</option><option value="A2">A2</option></select></label>
+        <label>计划时长 <select id="plan-duration" required><option value="custom">自定义天数</option></select></label>
+        <label id="plan-custom-duration-field" hidden>自定义天数 <input id="plan-custom-duration" type="number" min="1" step="1" required disabled></label>
+      </div>
+      <fieldset class="plan-goals">
+        <legend>每天各科题量</legend>
+        <div class="plan-goal-fields">
+          <label>物理 <input type="number" min="0" step="1" placeholder="0" data-plan-subject="physics"></label>
+          <label>化学 <input type="number" min="0" step="1" placeholder="0" data-plan-subject="chemistry"></label>
+          <label>经济 <input type="number" min="0" step="1" placeholder="0" data-plan-subject="economics"></label>
+        </div>
+        <p>留空或填 0 可跳过该科。</p>
+      </fieldset>
+      <button id="plan-create" class="primary-button" type="submit">开始计划</button>
+    </form>
+    <section id="plan-overview" class="plan-overview" aria-labelledby="plan-title" hidden>
+      <h3 id="plan-title"></h3>
+      <p id="plan-period"></p>
+      <div class="plan-meter-row">
+        <label id="plan-total-label" for="plan-total-meter"></label>
+        <progress id="plan-total-meter" max="1" value="0"></progress>
+      </div>
+      <div id="plan-today" class="plan-meter-row" hidden>
+        <label id="plan-today-label" for="plan-today-meter"></label>
+        <progress id="plan-today-meter" max="1" value="0"></progress>
+        <ul id="plan-subject-progress" class="plan-subject-progress"></ul>
+      </div>
+      <button id="plan-end" class="text-button" type="button" hidden>结束计划</button>
+      <div id="plan-end-confirmation" class="plan-end-confirmation" hidden>
+        <p>结束后会保留这项计划的达标记录。</p>
+        <button id="plan-cancel-end" class="secondary-button" type="button">继续计划</button>
+        <button id="plan-confirm-end" class="primary-button" type="button">确认结束</button>
+      </div>
+    </section>
+    <button id="plan-new" class="primary-button" type="button" hidden>制定新计划</button>
+    <details id="plan-history" class="plan-history" hidden><summary>历史计划</summary><ul id="plan-history-list"></ul></details>
+    <p id="plan-message" role="status"></p>
+  </dialog>
   <dialog id="study-submit-dialog" class="study-dialog" aria-labelledby="study-submit-title">
     <form id="study-submit-form">
       <h2 id="study-submit-title">确认交卷</h2><p id="study-submit-summary"></p>
@@ -328,7 +383,7 @@
   </dialog>
   <div id="toast" class="toast" role="status" hidden></div>
 
-<script src="./questions.js?v=e1235a94f1f107da" defer></script>
-<script src="./app.js?v=e1235a94f1f107da" defer></script>
+<script src="./questions.js?v=6a2ba8d35d55d387" defer></script>
+<script src="./app.js?v=6a2ba8d35d55d387" defer></script>
 </body>
 </html>
