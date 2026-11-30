@@ -1,0 +1,70 @@
+    <nav class="study-entry" aria-label="账号试用">
+      <button id="account-open" class="secondary-button" type="button" aria-haspopup="dialog" disabled>账号试用</button>
+      <button id="teacher-open" class="secondary-button" type="button" aria-haspopup="dialog" hidden>教师后台</button>
+      <p id="account-sync-status" role="status"></p>
+    </nav>
+    <dialog id="account-dialog" class="study-dialog" aria-labelledby="account-title">
+      <div class="daily-dialog-header">
+        <h2 id="account-title">本地账号试用</h2>
+        <button id="account-close" class="text-button" type="button">关闭</button>
+      </div>
+      <p>用同一个测试账号在两个浏览器练习，查看答题记录和错题同步。</p>
+      <p>每日任务、学习计划和笔记保存在当前浏览器。</p>
+      <form id="account-form">
+        <label class="settings-bank">用户名 <input id="account-username" autocomplete="username" required minlength="3" maxlength="32"></label>
+        <label class="settings-bank">密码 <input id="account-password" type="password" autocomplete="current-password" required minlength="12" maxlength="128"></label>
+        <div class="study-dialog-actions">
+          <button class="secondary-button" type="submit" value="register">注册测试账号</button>
+          <button class="primary-button" type="submit" value="login">登录</button>
+        </div>
+      </form>
+      <div id="account-session-actions" class="study-dialog-actions" hidden>
+        <button id="account-refresh" class="primary-button" type="button">立即同步</button>
+        <button id="account-logout" class="secondary-button" type="button">退出登录</button>
+      </div>
+      <p id="account-message" role="status"></p>
+    </dialog>
+    <dialog id="teacher-dialog" class="study-dialog teacher-dialog" aria-labelledby="teacher-title">
+      <div class="daily-dialog-header">
+        <h2 id="teacher-title">教师后台</h2>
+        <button id="teacher-close" class="text-button" type="button">关闭</button>
+      </div>
+      <div class="teacher-filters">
+        <label>题库
+          <select id="teacher-bank">
+            <option value="all">全部题库</option>
+            <option value="0625">0625 IGCSE 物理</option>
+            <option value="9702-as">9702 AS 物理</option>
+            <option value="0620">0620 IGCSE 化学</option>
+            <option value="9701-as">9701 AS 化学</option>
+            <option value="0455">0455 IGCSE 经济</option>
+            <option value="9708-as">9708 AS 经济</option>
+            <option value="9708-a2">9708 A2 经济</option>
+          </select>
+        </label>
+        <button id="teacher-refresh" class="secondary-button" type="button">刷新</button>
+      </div>
+      <p id="teacher-status" role="status"></p>
+      <section class="teacher-ranking" aria-labelledby="mistake-ranking-title">
+        <h3 id="mistake-ranking-title">首答错误率榜</h3>
+        <p>每名学生每题取首答。错误率为首答答错人数 ÷ 首答人数。</p>
+        <p id="teacher-mistakes-empty" hidden>暂无首答错误记录。</p>
+        <div class="teacher-table-wrap" id="teacher-mistakes-table" hidden>
+          <table aria-labelledby="mistake-ranking-title">
+            <thead><tr><th scope="col">排名</th><th scope="col">题号</th><th scope="col">错误率</th><th scope="col">答错 / 作答人数</th></tr></thead>
+            <tbody id="teacher-mistakes"></tbody>
+          </table>
+        </div>
+      </section>
+      <section class="teacher-ranking" aria-labelledby="difficulty-ranking-title">
+        <h3 id="difficulty-ranking-title">学生评难度榜</h3>
+        <p>按平均评分由高到低排序，每名学生每题计最新一次评分。</p>
+        <p id="teacher-difficulty-empty" hidden>暂无学生难度评分。</p>
+        <div class="teacher-table-wrap" id="teacher-difficulty-table" hidden>
+          <table aria-labelledby="difficulty-ranking-title">
+            <thead><tr><th scope="col">排名</th><th scope="col">题号</th><th scope="col">平均难度</th><th scope="col">评分人数</th></tr></thead>
+            <tbody id="teacher-difficulty"></tbody>
+          </table>
+        </div>
+      </section>
+    </dialog>

@@ -144,6 +144,7 @@ main{max-width:1690px;margin:0 auto;padding:0 42px}.intro{display:flex;justify-c
 #study-question{min-height:0}
 #study-question .figure-choice.is-selected:not(.is-correct):not(.is-incorrect){background:#78aa8350;border:2px solid #225336}
 .study-feedback{margin:13px 0 0;padding:11px 14px;background:#eef5ef;border-radius:5px;color:var(--green-dark);font-size:13px}
+.study-topics p{margin:8px 0 0;padding:8px 14px;border-left:2px solid #c6d5b9;color:var(--green-dark);font-size:13px;line-height:1.6}
 .study-nav{margin:13px 0 0}
 .study-dialog{width:min(650px,calc(100vw - 28px));max-height:90vh;padding:22px;border:1px solid var(--line);border-radius:8px;color:var(--ink);background:#fff}
 .study-dialog::backdrop{background:#20343a70}

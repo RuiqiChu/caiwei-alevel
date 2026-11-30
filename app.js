@@ -1779,7 +1779,7 @@ function createStudyController(chapterTitles){
         }));
       }
       const [scope,quotas]=groups.get(chapter);
-      const name=syllabusSections.get(code)||topicSummary(chapterTitles[code]);
+      const name=syllabusSections.get(code)||chapterTitles[code]||'';
       const labelText=[code,name].filter(Boolean).join(' ');
       const range=document.createElement('label');
       const checkbox=document.createElement('input');
@@ -1988,8 +1988,18 @@ function createStudyController(chapterTitles){
     const result=$('study-feedback');
     result.hidden=!reveal&&!(timed&&option);
     result.textContent=reveal
-      ? `${option?option===question.correct_option?'回答正确':'回答错误':'未作答'} · 标准答案 ${question.correct_option} · 考纲 ${question.primary_objective}`
+      ? `${option?option===question.correct_option?'回答正确':'回答错误':'未作答'} · 标准答案 ${question.correct_option}`
       : option?`已选择 ${option}`:'';
+    const topics=$('study-topics');
+    topics.replaceChildren();
+    if(reveal&&option){
+      for(const topic of question.topics){
+        const row=document.createElement('p');
+        row.lang='en';
+        row.textContent=`${topic.reference_code} · ${topic.text_en}`;
+        topics.append(row);
+      }
+    }
     tick();
   }
 
@@ -2213,10 +2223,9 @@ const asPaper = asPage||pageBank==='9701-as';
 const fullPaperCount = ['0455','9708-as','9708-a2'].includes(pageBank)?30:40;
 const fullPaperMinutes = pageBank==='9708-as'?60:(asPaper||pageBank==='9708-a2')?75:45;
 let chapterNames = asPage
-  ? ['物理量和单位','运动学','动力学','力、密度和压强','功、能量和功率','固体形变','波','叠加','电学','直流电路','粒子物理']
-  : ['运动、力和能量','热物理','波','电和磁','核物理','空间物理'];
+  ? ['Physical quantities and units','Kinematics','Dynamics','Forces, density and pressure','Work, energy and power','Deformation of solids','Waves','Superposition','Electricity','D.C. circuits','Particle physics']
+  : ['Motion, forces and energy','Thermal physics','Waves','Electricity and magnetism','Nuclear physics','Space physics'];
 const escapeHtml = text => String(text ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const topicSummary = text => String(text ?? '').replace(/[（(]\s*(?:Core|Supplement)(?:\s*[/与、]\s*(?:Core|Supplement))*\s*[)）]/gi,'').replace(/\b(?:Core|Supplement)\b/g,'').trim();
 const progress = new PracticeProgress(progressChanged,pageBank);
 let allQuestions,sectionsById=new Map(),syllabusSections=new Map(),expandedChapter=null;
 let sectionSizes=new Map(),studyController;
@@ -2534,7 +2543,7 @@ function toast(message){$('toast').textContent=message;$('toast').hidden=false;c
 const offlineData=webCatalogue;
 const offlineBank=offlineData.banks?.[pageBank]??offlineData;
 const offlineQuestions=new Map(offlineBank.questions.map(q=>[q.question_id,q]));
-const offlineSearch=new Map(offlineBank.questions.map(q=>[q.question_id,[q.question_id,q.year,q.chapter_code,q.primary_objective,q.primary_summary_cn,q.search_text].join(' ').toLowerCase()]));
+const offlineSearch=new Map(offlineBank.questions.map(q=>[q.question_id,[q.question_id,q.year,q.chapter_code,q.primary_objective,q.primary_text_en,q.search_text].join(' ').toLowerCase()]));
 
 function openOfflineBank(bank,replace=false){
   const next=new URL(location.href);
@@ -2710,13 +2719,9 @@ function renderDirectory(){
     const id=item.question_id;
     const button=document.createElement('button');button.className='question-row';button.dataset.id=id;
     button.id='row-'+id;
-    const title=state.view==='skipped'?(item.scope_status==='LEGACY'?'旧考纲归档':'来源或答案待复核'):escapeHtml(topicSummary(item.primary_summary_cn));
-    button.innerHTML=`<div class="row-top"><span class="row-number">${escapeHtml(item.chapter_code||'')}</span><span class="row-progress" hidden></span></div><div class="row-title">${title}</div><div class="row-source">${item.year} ${sessions[item.session_code]} · ${item.component_code} / Q${item.original_question_number}</div>`;
+    const title=state.view==='skipped'?(item.scope_status==='LEGACY'?'旧考纲归档':'来源或答案待复核'):'';
+    button.innerHTML=`<div class="row-top"><span class="row-number">Q${item.original_question_number}</span><span class="row-progress" hidden></span></div>${title?`<div class="row-title">${title}</div>`:''}<div class="row-source">${item.year} ${sessions[item.session_code]} · ${item.component_code} / Q${item.original_question_number}</div>`;
     button.dataset.label=examSource(item);
-    if(examPage){
-      button.querySelector('.row-number').textContent=item.chapter_code;
-      button.dataset.label=`${item.year}年 ${item.component_code}卷，原题第${item.original_question_number}题`;
-    }
     button.addEventListener('click',()=>selectQuestion(id));
     highlightRow(button,id===state.selected);paintRowProgress(button);
     rows.append(button);
@@ -2779,25 +2784,33 @@ function examSource(question){
 
 function paintDetail(){
   const d=state.detail;const skip=d.status==='skipped';const review=d.project_review===true;
-  $('question-title').textContent=skip?(review?'待分类/复核':d.scope_status==='LEGACY'?'旧考纲归档':'来源或答案待复核'):topicSummary(d.primary_summary_cn);
+  $('question-title').textContent=skip?(review?'待分类/复核':d.scope_status==='LEGACY'?'旧考纲归档':'来源或答案待复核'):`Question ${d.original_question_number}`;
   $('question-source').textContent=`${d.year} ${sessions[d.session_code]} · Component ${d.component_code} · 原卷第 ${d.original_question_number} 题`;
   paintNavigation();paintQuestionProgress();
-  $('tab-ms').disabled=skip;$('tab-syllabus').disabled=skip;
+  $('tab-ms').disabled=skip;
   $('tab-electronic').disabled=!d.electronic_content;
   resetPractice();
   $('scope-badge').textContent=skip?(review?'待分类/复核':d.scope_status==='LEGACY'?'旧考纲':'已跳过 · 待复核'):'现行考纲';$('scope-badge').classList.toggle('skipped',skip);
   $('question-marks').textContent=skip&&!review?'问题项保留来源与待复核原因':`${d.marks} mark`;
-  $('topic-list').replaceChildren();
-  for(const topic of d.topics){
-    const button=document.createElement('div');button.className='topic-card'+(topic.topic_role==='SECONDARY'?' secondary':'');
-    button.innerHTML=`<span>${topic.topic_role==='PRIMARY'?'主考点':'次考点'} · ${escapeHtml(topic.reference_code)}</span><strong>${escapeHtml(topicSummary(topic.summary_cn))}</strong><small>考纲 PDF 第 ${topic.source_pdf_page} 页</small>`;
-    $('topic-list').append(button);
-  }
   $('review-note').hidden=!skip;
   $('review-note').textContent=skip?d.evidence_note_cn:'';
   $('source-info').innerHTML=`<dt>考季</dt><dd>${d.year} ${sessions[d.session_code]}</dd><dt>试卷</dt><dd>${d.question_id.slice(0,4)} / ${d.component_code}</dd><dt>原题号</dt><dd>Q${d.original_question_number}</dd>`;
   $('report-question').hidden=skip;
   $('inspector-note').hidden=!skip||review;
+}
+
+function paintQuestionTopics(){
+  const answered=state.choice!==null&&canPractice();
+  $('question-syllabus').hidden=!answered&&state.detail?.status!=='skipped';
+  $('tab-syllabus').disabled=!answered;
+  const list=$('topic-list');
+  list.replaceChildren();
+  if(!answered)return;
+  for(const topic of state.detail.topics){
+    const button=document.createElement('div');button.className='topic-card'+(topic.topic_role==='SECONDARY'?' secondary':'');
+    button.innerHTML=`<span>${topic.topic_role==='PRIMARY'?'主考点':'次考点'} · ${escapeHtml(topic.reference_code)}</span><strong lang="en">${escapeHtml(topic.text_en)}</strong><small>考纲 PDF 第 ${topic.source_pdf_page} 页</small>`;
+    list.append(button);
+  }
 }
 
 function neighbour(direction){
@@ -2833,7 +2846,7 @@ function buildRandomRanges(chapters,titles){
     parentLabel.append(parent,`第 ${number} 章 · ${name}`);legend.append(parentLabel);group.append(legend);
     const children=sections.map(([code,count])=>{
       const label=document.createElement('label');const input=document.createElement('input');input.type='checkbox';input.value=code;input.dataset.count=count;
-      label.append(input,`${code} ${topicSummary(titles[code])}（${count}）`);group.append(label);
+      label.append(input,`${code} ${titles[code]||''}（${count}）`);group.append(label);
       return input;
     });
     const updateParent=()=>{
@@ -3131,7 +3144,12 @@ function resetPractice(){
   $('reveal-answer').disabled=!ready;$('reveal-answer').hidden=!ready;$('answer-panel').hidden=!ready;
   $('retry-question').hidden=true;
   paintChoices();
+  paintQuestionTopics();
   practiceTools.paint();
+  if(state.tab==='syllabus'&&state.detail){
+    state.tab=state.detail.electronic_content?'electronic':'question';
+    showDocument();
+  }
 }
 function paintChoices(){
   const ready=canPractice();
@@ -3150,6 +3168,7 @@ function chooseAnswer(label){
   if(!canPractice()||state.choice!==null||!/^[ABCD]$/.test(label))return;
   state.choice=label;const correct=label===d.correct_option;
   paintChoices();
+  paintQuestionTopics();
   const feedback=$('practice-feedback');feedback.hidden=false;feedback.className='practice-feedback '+(correct?'correct':'incorrect');
   feedback.textContent=correct?`回答正确！你选择了 ${label}。`:`回答错误。你选择了 ${label}，正确答案是 ${d.correct_option}。`;
   showAnswer();
@@ -3161,7 +3180,8 @@ function showAnswer(){
   state.answer=true;$('reveal-answer').hidden=true;$('answer-result').hidden=false;
   $('answer-letter').textContent=`标准答案：${d.correct_option}`;
   const primary=d.topics.find(topic=>topic.topic_role==='PRIMARY');
-  $('answer-syllabus').textContent=primary?`（考纲对应：${primary.reference_code}）`:'（考纲对应：待复核）';
+  $('answer-syllabus').textContent=d.project_review?'（考纲对应：待复核）':
+    state.choice!==null&&primary?`（考纲对应：${primary.reference_code}）`:'';
   $('answer-source').textContent=examSource(d);
 }
 
@@ -3239,7 +3259,9 @@ async function init(){
     }
     paintPreferences();
     if(!info.syllabus)return;
-    if(examPage)chapterNames=Object.keys(info.chapter_groups).sort((a,b)=>a-b).map(code=>info.chapter_groups[code]);
+    if(info.chapter_groups&&Object.keys(info.chapter_groups).length){
+      chapterNames=Object.keys(info.chapter_groups).sort((a,b)=>a-b).map(code=>info.chapter_groups[code]);
+    }
     if(asPage||examPage){
       $('progress-label').textContent='学习进度 · 章节正确率';
       $('accuracy-chart').setAttribute('aria-label','章节正确率雷达图');
@@ -3248,7 +3270,7 @@ async function init(){
     }
     allQuestions=catalogue.items;
     syllabusSections=new Map(Object.keys(info.chapters).filter(code=>!examPage||/^\d+\.\d+$/.test(code))
-      .sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})).map(code=>[code,topicSummary(info.chapter_titles[code])]));
+      .sort((a,b)=>a.localeCompare(b,undefined,{numeric:true})).map(code=>[code,info.chapter_titles[code]||'']));
     sectionsById=new Map(allQuestions.map(item=>{
       const prefix=item.primary_objective?.match(/^\d+\.\d+(?=\.|$)/)?.[0];
       return [item.question_id,syllabusSections.has(prefix)?prefix:null];

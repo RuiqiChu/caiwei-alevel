@@ -1,0 +1,12 @@
+.teacher-dialog.study-dialog{width:min(720px,calc(100vw - 20px))}
+.teacher-filters{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin:8px 0}
+.teacher-filters select{min-height:36px;padding:4px 8px;border:1px solid var(--line);border-radius:5px;background:#fff}
+.teacher-filters button{min-height:36px;padding:5px 10px}
+.teacher-ranking{margin-top:14px;padding-top:10px;border-top:1px solid var(--line)}
+.teacher-ranking h3{margin:0 0 4px;font-size:15px;color:var(--green-dark)}
+.teacher-ranking>p,#teacher-status{color:#516463}
+.teacher-table-wrap{overflow-x:auto;margin-top:6px}
+.teacher-table-wrap table{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
+.teacher-table-wrap th,.teacher-table-wrap td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+.teacher-table-wrap th{background:#f6f5f1}
+.teacher-table-wrap a{text-decoration:underline;text-underline-offset:2px}
