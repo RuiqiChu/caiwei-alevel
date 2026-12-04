@@ -441,6 +441,17 @@ button.daily-day{border-color:var(--line);background:#fafaf7}
   list-style: none;
 }
 
+.classroom-icp {
+  margin: 20px 0 0;
+  text-align: center;
+}
+
+.classroom-icp a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 @media (max-width: 850px) {
   .classroom-topbar {
     height: auto;

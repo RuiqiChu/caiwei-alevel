@@ -9,6 +9,8 @@
 #predictBtn,#snapshotBtn,#exportBtn,#importBtn,.header-actions .download,#contextChart,#contextNote,#explainData,.live-strip,.probe-fields,#traceData,#traceNote,#geometryData,#modeButtons,#measureView,#showParticles,#showEnvelope{display:none!important}.stage-overlay label:has(#showEnvelope),.stage-overlay label:has(#showParticles){display:none}.analysis .formula{font-size:24px}.analysis .insight{font-size:15px;line-height:1.9}.control-note{line-height:1.7}</style><style>
   .classroom-experiment-nav { background: #fafaf7; border-bottom: 1px solid #e0e4df; padding: 0 clamp(14px, 3vw, 42px); }
   .classroom-experiment-nav a { color: #184b43; display: inline-flex; align-items: center; min-height: 44px; font-size: 13px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+  .classroom-icp { margin: 0; padding: 16px 12px; text-align: center; font-size: 14px; }
+  .classroom-icp a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 </style>
 </head><body>
   <nav class="classroom-experiment-nav" aria-label="课堂导航">
@@ -198,4 +200,5 @@ try{const saved=localStorage.getItem('standing-wave-classroom-v1');if(saved)c=va
 renderControls();setRight('explain');
 function frame(now){const dt=last?Math.min((now-last)/1000,.05):0;last=now;if(playing){u+=dt*Number($('rate').value);if(u>10000)u%=1}draw();if(dirty||now-lastRead>80){updateReadouts();lastRead=now;dirty=false}requestAnimationFrame(frame)}requestAnimationFrame(frame);
 
-</script></body></html>
+</script>  <p class="classroom-icp"><a href="https://beian.miit.gov.cn/">苏ICP备2026097863号-1</a></p>
+</body></html>

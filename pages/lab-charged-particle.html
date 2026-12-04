@@ -9,6 +9,8 @@
 </style><style>
   .classroom-experiment-nav { background: #fafaf7; border-bottom: 1px solid #e0e4df; padding: 0 clamp(14px, 3vw, 42px); }
   .classroom-experiment-nav a { color: #184b43; display: inline-flex; align-items: center; min-height: 44px; font-size: 13px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+  .classroom-icp { margin: 0; padding: 16px 12px; text-align: center; font-size: 14px; }
+  .classroom-icp a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 </style>
 </head><body>
   <nav class="classroom-experiment-nav" aria-label="课堂导航">
@@ -159,4 +161,5 @@ document.addEventListener('keydown',e=>{if(/INPUT|SELECT|TEXTAREA/.test(e.target
 function frame(time){const dt=lastFrame?Math.min((time-lastFrame)/1000,.05):0;lastFrame=time;if(playing&&!drag&&dt>0)advanceTime(dt*Number($('timeScale').value||1));if(time-lastUI>80){lastUI=time;updateReadouts()}drawStage();requestAnimationFrame(frame)}
 try{const saved=localStorage.getItem('field-motion-v1');if(saved)c=validateConfig(JSON.parse(saved))}catch{}resetMotion(false);resize();requestAnimationFrame(frame);
 
-</script></body></html>
+</script>  <p class="classroom-icp"><a href="https://beian.miit.gov.cn/">苏ICP备2026097863号-1</a></p>
+</body></html>
