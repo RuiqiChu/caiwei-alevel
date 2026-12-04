@@ -18,6 +18,9 @@ import time
 from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
+import handwriting_preview
+import paper2_preview
+
 
 HERE = Path(__file__).resolve().parent
 PAGES = HERE.parent
@@ -291,7 +294,7 @@ def validate_sync(payload, answer_key):
     return bank, cursor, rows
 
 
-def preview_assets(site):
+def preview_assets(site, paper2=None, paper2_workspace=None):
     def replace_once(source, before, after):
         if source.count(before) != 1:
             raise ValueError(f'The account preview template differs from the release: {before}')
@@ -309,14 +312,28 @@ def preview_assets(site):
     state.selected=catalogue.items.some(row=>row.question_id===linkedQuestion)?linkedQuestion:progress.lastId;""")
     html = (site / 'index.html').read_text(encoding='utf-8')
     controls = (HERE / 'account_preview.html').read_text(encoding='utf-8')
+    assets = {}
+    if paper2:
+        controls = replace_once(
+            controls, '      <p id="account-sync-status"',
+            '      <button id="handwriting-open" class="secondary-button" type="button" '
+            'aria-haspopup="dialog">AS Physics Paper 2</button>\n      <p id="account-sync-status"')
+        dialog = (HERE / 'handwriting_preview.html').read_text(encoding='utf-8')
+        controls += paper2_preview.render_dialog(dialog, paper2)
+        html = replace_once(html, 'img-src data:;', "img-src 'self' data:;")
+        html = replace_once(html, '</head>', '  <script src="/handwriting-preview.js" defer></script>\n</head>')
+        assets[handwriting_preview.PAGE_PATH] = (
+            'text/javascript; charset=utf-8', (HERE / 'handwriting_preview.js').read_bytes())
+        assets.update(paper2_preview.source_images(paper2, paper2_workspace))
     html = replace_once(html, '<main>', '<main>\n' + controls)
     html = replace_once(html, '</head>', '  <link rel="stylesheet" href="/teacher-preview.css">\n</head>')
-    return {path: (mime, body.encode('utf-8')) for path, mime, body in (
+    assets.update({path: (mime, body.encode('utf-8')) for path, mime, body in (
         ('/', 'text/html; charset=utf-8', html),
         ('/index.html', 'text/html; charset=utf-8', html),
         ('/app.js', 'text/javascript; charset=utf-8', app),
         ('/teacher-preview.css', 'text/css; charset=utf-8', (HERE / 'teacher_preview.css').read_text(encoding='utf-8')),
-    )}
+    )})
+    return assets
 
 
 class PreviewHandler(SimpleHTTPRequestHandler):
@@ -446,10 +463,36 @@ class PreviewHandler(SimpleHTTPRequestHandler):
             logging.exception('Local difficulty vote failed')
             return self.reply(503, {'error': '本地账号服务暂不可用。'})
 
+    def grade_handwriting(self, query):
+        question = self.server.paper2
+        if question is None:
+            return self.reply(404, {'error': '找不到 Paper 2 试点题库。'})
+        params = parse_qs(query)
+        part_ids = {str(part['ordinal']) for part in question['parts']}
+        submitted = params.get('answered', [''])[0].split(',')
+        if params.get('question') != [question['question_id']] or not set(submitted) <= part_ids:
+            return self.reply(400, {'error': '题目编号或小问无效。'})
+        try:
+            length = int(self.headers.get('Content-Length', '0'))
+        except ValueError:
+            length = 0
+        if not 1 <= length <= handwriting_preview.MAX_IMAGE_BYTES:
+            return self.reply(400, {'error': '答题图片为空或超过试用大小限制。'})
+        if self.headers.get_content_type() != 'image/png':
+            return self.reply(415, {'error': '请从答题区提交 PNG 图片。'})
+        try:
+            evaluation = handwriting_preview.grade(self.rfile.read(length), question, set(map(int, submitted)))
+        except handwriting_preview.GradeError as error:
+            return self.reply(error.status, {'error': str(error)})
+        return self.reply(200, evaluation)
+
     def do_POST(self):
-        path = urlsplit(self.path).path
+        request = urlsplit(self.path)
+        path = request.path
         if not self.local_mutation():
             return self.reply(403, {'error': '请从本机预览页面提交。'})
+        if path == handwriting_preview.GRADE_PATH:
+            return self.grade_handwriting(request.query)
         store = self.server.store
         try:
             payload = self.body_json()
@@ -494,6 +537,7 @@ def main():
                         default=PAGES / 'previews' / 'account_preview_data' / 'accounts.sqlite' if WORKSPACE_SERVICE else None)
     parser.add_argument('--question-db', type=Path,
                         default=PAGES.parent / 'pilots' / '0625_p2_6_1' / 'pilot.sqlite' if WORKSPACE_SERVICE else None)
+    parser.add_argument('--paper2-workspace', type=Path, help='Private project folder containing the Paper 2 pilot data')
     accounts = parser.add_mutually_exclusive_group()
     accounts.add_argument('--new-test-account', action='store_true')
     accounts.add_argument('--new-teacher-account', action='store_true')
@@ -510,11 +554,16 @@ def main():
         print(json.dumps({'username': username, 'password': password}), flush=True)
         return
     answer_key = load_answer_key(args.question_db, site)
-    assets = preview_assets(site)
+    paper2_workspace = args.paper2_workspace or (PAGES.parents[2] if WORKSPACE_SERVICE else None)
+    paper2 = paper2_preview.load_question(paper2_workspace) if paper2_workspace else None
+    if args.paper2_workspace and paper2 is None:
+        parser.error('The selected workspace does not contain a built Paper 2 pilot')
+    assets = preview_assets(site, paper2, paper2_workspace)
     with ThreadingHTTPServer(('127.0.0.1', args.port), PreviewHandler) as server:
         server.store = store
         server.site = site
         server.assets = assets
+        server.paper2 = paper2
         server.answer_key = answer_key
         server.question_banks = {qid: bank for bank, questions in answer_key.items() for qid in questions}
         server.auth_attempts = deque()

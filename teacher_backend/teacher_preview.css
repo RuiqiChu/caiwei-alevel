@@ -10,3 +10,19 @@
 .teacher-table-wrap th,.teacher-table-wrap td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
 .teacher-table-wrap th{background:#f6f5f1}
 .teacher-table-wrap a{text-decoration:underline;text-underline-offset:2px}
+.handwriting-dialog.study-dialog{width:min(880px,calc(100vw - 24px));max-height:calc(100dvh - 24px);overflow:auto}
+.handwriting-dialog .paper2-source,.paper2-unit{font-size:12px;color:#536961}
+.paper2-part{margin:14px 0 20px}
+.paper2-prompt,.paper2-pad-label{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.paper2-prompt h3{font-size:16px;margin:0 0 6px;color:#183044}
+.paper2-pad-label{margin:6px 0;color:#425b51;font-size:13px}
+.paper2-pad{display:block;width:100%;height:auto;aspect-ratio:1080/320;background:#fff;border-radius:6px;outline:1px solid #a6b69f;touch-action:none;cursor:crosshair}
+.paper2-context{border-top:1px solid #b9c9bc;padding-top:12px}
+.paper2-context img,.paper2-ms{display:block;max-width:100%;height:auto;margin:12px auto}
+.paper2-context img{width:min(100%,600px)}
+#handwriting-result{margin-top:16px;padding:12px 16px;background:#f0f6ef;border-radius:6px}
+#handwriting-result h3,#handwriting-result h4{color:#234638;margin:0 0 8px}
+#handwriting-result p,#handwriting-result ol{margin:0 0 12px;line-height:1.65}
+.paper2-transcription{white-space:pre-wrap;overflow-wrap:anywhere}
+#handwriting-parts ol{padding-left:1.4em}
+#handwriting-result details{margin-top:10px}

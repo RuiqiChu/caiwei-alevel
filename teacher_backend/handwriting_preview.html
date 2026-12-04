@@ -1,0 +1,30 @@
+    <dialog id="handwriting-dialog" class="study-dialog handwriting-dialog" aria-labelledby="handwriting-title" data-question="{{question_id}}">
+      <div class="daily-dialog-header">
+        <h2 id="handwriting-title">AS Physics Paper 2</h2>
+        <button id="handwriting-close" class="text-button" type="button">关闭</button>
+      </div>
+      <p class="paper2-source" lang="en">{{source}} · {{marks}} marks</p>
+      <p class="paper2-source">{{qp_source}}</p>
+      <p id="handwriting-hint">用触控笔、手指或鼠标在各小问的答题区书写。</p>
+      {{first_part}}
+      <section class="paper2-context" lang="en" aria-label="Question 1(b)">
+        <p><strong>(b)</strong> {{intro}}</p>
+        <img src="{{figure_url}}" loading="lazy" alt="Fig. 1.1. A trapdoor hinged at A, with the force F at B.">
+        {{context}}
+      </section>
+      {{other_parts}}
+      <div class="study-dialog-actions">
+        <button id="handwriting-submit" class="primary-button" type="button" disabled>AI批改</button>
+      </div>
+      <p class="paper2-source">点击 AI批改会将答题区图片发送到硅基流动。</p>
+      <p id="handwriting-status" role="status"></p>
+      <section id="handwriting-result" hidden>
+        <h3 id="handwriting-score"></h3>
+        <div id="handwriting-parts"></div>
+        <details><summary>考纲考点</summary><ul>{{topics}}</ul></details>
+        <details><summary>查看官方评分标准</summary>
+          <p class="paper2-source">{{ms_source}}</p>
+          <img class="paper2-ms" data-src="{{ms_url}}" alt="Official mark scheme for question 1">
+        </details>
+      </section>
+    </dialog>

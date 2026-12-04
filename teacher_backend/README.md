@@ -14,3 +14,13 @@ python -B teacher_backend/account_preview.py --database ../caiwei-accounts.sqlit
 账号 SQLite 路径须位于站点目录之外。完整工作区可用 `--question-db` 指定正式题库 SQLite，服务以只读方式读取并校验答案。直接从发布仓库启动时，服务从同版本的网页发布数据读取答案。
 
 GitHub Pages 托管静态练习页面。教师后台和账号同步需要运行 Python 服务。本地试用服务只监听回环地址。
+
+## AS Physics Paper 2 手写批改试点
+
+在已有 Paper 2 试点数据的电脑上，从发布仓库根目录启动服务。把下面的工作区路径换成原有项目根目录。
+
+```powershell
+python -B teacher_backend/account_preview.py --database ../caiwei-accounts.sqlite --paper2-workspace 'D:\你的项目目录'
+```
+
+工作区的 `data/working/pilots/9702_p2/` 需包含试点 SQLite 和 `captures/` 中的原题图及 MS 截图。这些资料留在本机。打开本地首页，点击「AS Physics Paper 2」。批改密钥从本机 `SILICONFLOW_API_KEY` 环境变量读取。
