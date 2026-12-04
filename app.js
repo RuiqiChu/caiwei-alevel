@@ -2468,7 +2468,8 @@ const testViews=['favorites','classification','compound'];
 const practiceViews=['included','wrong','notes',...testViews,'skipped'];
 const collectionLabels={wrong:'错题本',notes:'有笔记题目',favorites:'收藏题目',classification:'待分类/复核',compound:'复合题目'};
 const configuredRatingEndpoint=null;
-const useLocalRatingDemo=location.protocol==='file:'||location.hostname.endsWith('.github.io');
+const useLocalRatingDemo=location.protocol==='file:'||location.hostname.endsWith('.github.io')||
+  ["caiweialevel.cn", "www.caiweialevel.cn"].includes(location.hostname);
 const practiceTools=createPracticeTools({
   getQuestion:()=>{
     const id=canPractice()?state.detail.question_id:null;
