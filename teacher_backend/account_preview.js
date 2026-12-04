@@ -27,7 +27,9 @@ function bindTeacherRankings(){
       const row=document.createElement('tr');
       const link=document.createElement('a');
       link.textContent=item.questionId;
-      link.href='./?'+new URLSearchParams({bank:item.bank,question:item.questionId});
+      link.href=item.bank==='9702-as-paper2'
+        ? './pages/physics-as-paper-2.html?'+new URLSearchParams({question:item.questionId})
+        : './?'+new URLSearchParams({bank:item.bank,question:item.questionId});
       for(const value of [index+1,link,...columns(item)]){
         const cell=document.createElement('td');
         cell.append(value instanceof Node?value:String(value));

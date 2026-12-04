@@ -19,6 +19,7 @@ from urllib.parse import parse_qs, urlsplit
 from uuid import uuid4
 
 import handwriting_preview
+import paper2_bank
 import paper2_preview
 
 
@@ -294,7 +295,7 @@ def validate_sync(payload, answer_key):
     return bank, cursor, rows
 
 
-def preview_assets(site, paper2=None, paper2_workspace=None):
+def preview_assets(site, paper2=None, paper2_workspace=None, bank=None):
     def replace_once(source, before, after):
         if source.count(before) != 1:
             raise ValueError(f'The account preview template differs from the release: {before}')
@@ -320,10 +321,18 @@ def preview_assets(site, paper2=None, paper2_workspace=None):
             'aria-haspopup="dialog">AS Physics Paper 2</button>\n      <p id="account-sync-status"')
         dialog = (HERE / 'handwriting_preview.html').read_text(encoding='utf-8')
         paper_dialog = paper2_preview.render_dialog(dialog, paper2)
-        controls += paper_dialog
-        html = replace_once(html, 'img-src data:;', "img-src 'self' data:;")
         script = f'  <script src="{handwriting_preview.PAGE_PATH}" defer></script>\n'
-        html = replace_once(html, '</head>', script + '</head>')
+        if bank:
+            controls = replace_once(controls,
+                                    '<button id="handwriting-open" class="secondary-button" type="button" aria-haspopup="dialog">AS Physics Paper 2</button>',
+                                    f'<a class="secondary-button" href="{paper2_preview.PAGE_URL}">AS Physics Paper 2</a>')
+            controls = replace_once(controls, '<option value="9702-as">9702 AS 物理</option>',
+                                    '<option value="9702-as">9702 AS 物理 Paper 1</option>\n'
+                                    '            <option value="9702-as-paper2">9702 AS 物理 Paper 2</option>')
+        else:
+            controls += paper_dialog
+            html = replace_once(html, 'img-src data:;', "img-src 'self' data:;")
+            html = replace_once(html, '</head>', script + '</head>')
         assets[handwriting_preview.PAGE_PATH] = (
             'text/javascript; charset=utf-8', (HERE / 'handwriting_preview.js').read_bytes())
         assets.update(paper2_preview.source_images(paper2, paper2_workspace))
@@ -340,6 +349,17 @@ def preview_assets(site, paper2=None, paper2_workspace=None):
             paper_html = replace_once(paper_html, '</head>', script
                                       + '  <link rel="stylesheet" href="/teacher-preview.css">\n</head>')
             assets[paper2_preview.PAGE_URL] = ('text/html; charset=utf-8', paper_html.encode('utf-8'))
+            if bank:
+                assets['/pages/physics-as-paper-2-pilot.html'] = assets[paper2_preview.PAGE_URL]
+                page = replace_once(paper_page.read_text(encoding='utf-8'),
+                                    '<p class="subject-availability" id="physics-as-paper-2-availability">问答题题库目前可在本地试用版练习。</p>',
+                                    (HERE / 'paper2_bank.html').read_text(encoding='utf-8'))
+                page = replace_once(page, '</head>',
+                                    '  <link rel="stylesheet" href="/paper2-bank.css">\n'
+                                    '  <script src="/paper2-bank.js" defer></script>\n</head>')
+                assets[paper2_preview.PAGE_URL] = ('text/html; charset=utf-8', page.encode('utf-8'))
+                assets['/paper2-bank.css'] = ('text/css; charset=utf-8', (HERE / 'paper2_bank.css').read_bytes())
+                assets['/paper2-bank.js'] = ('text/javascript; charset=utf-8', (HERE / 'paper2_bank.js').read_bytes())
     html = replace_once(html, '<main>', '<main>\n' + controls)
     html = replace_once(html, '</head>', '  <link rel="stylesheet" href="/teacher-preview.css">\n</head>')
     assets.update({path: (mime, body.encode('utf-8')) for path, mime, body in (
@@ -433,8 +453,11 @@ class PreviewHandler(SimpleHTTPRequestHandler):
     def do_GET(self):
         if not self.local_host():
             return self.reply(403, {'error': '请使用本机预览地址。'})
-        path = urlsplit(self.path).path
+        request = urlsplit(self.path)
+        path = request.path
         try:
+            if path.startswith((paper2_bank.API, paper2_bank.IMAGE)):
+                return paper2_bank.bank_response(self, path, request.query)
             if path == API + 'session':
                 return self.reply(200, {'account': self.server.store.session(self.current_token())})
             if path == API + 'ratings':
@@ -442,7 +465,9 @@ class PreviewHandler(SimpleHTTPRequestHandler):
             if path == API + 'teacher-rankings':
                 self.require_role('teacher')
                 banks = parse_qs(urlsplit(self.path).query).get('bank', ['all'])
-                if len(banks) != 1 or (banks[0] != 'all' and banks[0] not in self.server.answer_key):
+                known_bank = banks and (banks[0] in self.server.answer_key
+                                        or (self.server.paper2_bank and banks[0] == '9702-as-paper2'))
+                if len(banks) != 1 or (banks[0] != 'all' and not known_bank):
                     raise RequestError(400, '无效的题库。')
                 return self.reply(200, self.server.store.teacher_rankings(None if banks[0] == 'all' else banks[0]))
         except RequestError as error:
@@ -508,6 +533,8 @@ class PreviewHandler(SimpleHTTPRequestHandler):
             return self.reply(403, {'error': '请从本机预览页面提交。'})
         if path == handwriting_preview.GRADE_PATH:
             return self.grade_handwriting(request.query)
+        if path == paper2_bank.API + 'grade':
+            return paper2_bank.grade_request(self, request.query)
         store = self.server.store
         try:
             payload = self.body_json()
@@ -553,6 +580,7 @@ def main():
     parser.add_argument('--question-db', type=Path,
                         default=PAGES.parent / 'pilots' / '0625_p2_6_1' / 'pilot.sqlite' if WORKSPACE_SERVICE else None)
     parser.add_argument('--paper2-workspace', type=Path, help='Private project folder containing the Paper 2 pilot data')
+    parser.add_argument('--paper2-pilot-only', action='store_true', help='Open the original single-question Paper 2 page')
     accounts = parser.add_mutually_exclusive_group()
     accounts.add_argument('--new-test-account', action='store_true')
     accounts.add_argument('--new-teacher-account', action='store_true')
@@ -573,14 +601,18 @@ def main():
     paper2 = paper2_preview.load_question(paper2_workspace) if paper2_workspace else None
     if args.paper2_workspace and paper2 is None:
         parser.error('The selected workspace does not contain a built Paper 2 pilot')
-    assets = preview_assets(site, paper2, paper2_workspace)
+    bank = None if args.paper2_pilot_only else paper2_bank.open_bank(paper2_workspace)
+    assets = preview_assets(site, paper2, paper2_workspace, bank)
     with ThreadingHTTPServer(('127.0.0.1', args.port), PreviewHandler) as server:
         server.store = store
         server.site = site
         server.assets = assets
         server.paper2 = paper2
+        server.paper2_bank = bank
         server.answer_key = answer_key
         server.question_banks = {qid: bank for bank, questions in answer_key.items() for qid in questions}
+        if bank:
+            server.question_banks.update({row[0]: '9702-as-paper2' for row in bank.query('SELECT question_id FROM bank_questions')})
         server.auth_attempts = deque()
         server.auth_lock = Lock()
         print(f'Listening at http://127.0.0.1:{server.server_port}/', flush=True)
