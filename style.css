@@ -315,8 +315,12 @@ button.daily-day{border-color:var(--line);background:#fafaf7}
   min-width: 290px;
 }
 
-.classroom-nav:has(details[open]) {
+.classroom-nav:has(> details[open]) {
   padding-block-end: 42px;
+}
+
+.classroom-nav:has(> details[open] .classroom-paper-menu[open]) {
+  padding-block-end: 94px;
 }
 
 .classroom-nav summary,
@@ -345,7 +349,7 @@ button.daily-day{border-color:var(--line);background:#fafaf7}
   transform: translateY(-2px) rotate(45deg);
 }
 
-.classroom-nav details[open] summary::after {
+.classroom-nav details[open] > summary::after {
   transform: translateY(1px) rotate(225deg);
 }
 
@@ -355,8 +359,8 @@ button.daily-day{border-color:var(--line);background:#fafaf7}
 }
 
 .classroom-nav summary:hover,
-.classroom-nav details[open] summary,
-.classroom-nav details:has(a[aria-current="page"]) summary,
+.classroom-nav details[open] > summary,
+.classroom-nav details:has(a[aria-current="page"]) > summary,
 .classroom-subnav a:hover,
 .classroom-subnav a[aria-current="page"] {
   background: var(--green-wash);
@@ -366,13 +370,34 @@ button.daily-day{border-color:var(--line);background:#fafaf7}
 .classroom-subnav {
   position: absolute;
   inset-inline: 0;
-  inset-block-end: 0;
+  inset-block-start: 42px;
   display: flex;
   gap: 6px;
 }
 
-.classroom-nav details:not([open]) .classroom-subnav {
+.classroom-nav > details:not([open]) > .classroom-subnav,
+.classroom-paper-menu:not([open]) .classroom-paper-links {
   display: none;
+}
+
+.classroom-paper-links {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-start: 44px;
+  display: flex;
+  gap: 6px;
+}
+
+.classroom-paper-links a {
+  min-height: 46px;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+}
+
+.classroom-paper-links small {
+  font-size: 11px;
+  font-weight: 400;
 }
 
 .classroom-subnav a[aria-current="page"] {

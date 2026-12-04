@@ -2218,7 +2218,9 @@ const examPage = ['0620','9701-as','0455','9708-as','9708-a2'].includes(requeste
 const pageBank = examPage?requestedBank:asPage?'9702-as':'0625';
 const bankLink = document.querySelector(`[data-site-bank="${pageBank}"]`);
 bankLink.setAttribute('aria-current','page');
-bankLink.closest('details').open=true;
+bankLink.closest('details[data-subject]').open=true;
+const paperMenu=bankLink.closest('.classroom-paper-menu');
+if(paperMenu)paperMenu.open=true;
 const asPaper = asPage||pageBank==='9701-as';
 const fullPaperCount = ['0455','9708-as','9708-a2'].includes(pageBank)?30:40;
 const fullPaperMinutes = pageBank==='9708-as'?60:(asPaper||pageBank==='9708-a2')?75:45;

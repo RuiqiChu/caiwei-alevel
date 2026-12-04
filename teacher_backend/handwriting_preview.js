@@ -122,6 +122,7 @@
   get('open').addEventListener('click', () => dialog.showModal());
   get('close').addEventListener('click', () => dialog.close());
   updateControls();
+  if (dialog.hasAttribute('data-open-on-load')) dialog.showModal();
   submit.addEventListener('click', async () => {
     if (submit.disabled) return;
     const answered = pads.filter(pad => pad.hasInk).map(pad => pad.ordinal);

@@ -8,6 +8,7 @@ import sqlite3
 
 
 PILOT_PATH = Path('data/working/pilots/9702_p2')
+PAGE_URL = '/pages/physics-as-paper-2.html'
 FIGURE_URL = '/paper2/fig-1-1.png'
 MS_URL = '/paper2/official-ms-q01.png'
 

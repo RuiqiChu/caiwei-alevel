@@ -319,12 +319,27 @@ def preview_assets(site, paper2=None, paper2_workspace=None):
             '      <button id="handwriting-open" class="secondary-button" type="button" '
             'aria-haspopup="dialog">AS Physics Paper 2</button>\n      <p id="account-sync-status"')
         dialog = (HERE / 'handwriting_preview.html').read_text(encoding='utf-8')
-        controls += paper2_preview.render_dialog(dialog, paper2)
+        paper_dialog = paper2_preview.render_dialog(dialog, paper2)
+        controls += paper_dialog
         html = replace_once(html, 'img-src data:;', "img-src 'self' data:;")
-        html = replace_once(html, '</head>', '  <script src="/handwriting-preview.js" defer></script>\n</head>')
+        script = f'  <script src="{handwriting_preview.PAGE_PATH}" defer></script>\n'
+        html = replace_once(html, '</head>', script + '</head>')
         assets[handwriting_preview.PAGE_PATH] = (
             'text/javascript; charset=utf-8', (HERE / 'handwriting_preview.js').read_bytes())
         assets.update(paper2_preview.source_images(paper2, paper2_workspace))
+        paper_page = site / paper2_preview.PAGE_URL.lstrip('/')
+        if paper_page.is_file():
+            paper_html = paper_page.read_text(encoding='utf-8')
+            opened_dialog = replace_once(paper_dialog, '<dialog id="handwriting-dialog"',
+                                         '<dialog id="handwriting-dialog" data-open-on-load')
+            paper_html = replace_once(
+                paper_html,
+                '<p class="subject-availability" id="physics-as-paper-2-availability">问答题题库目前可在本地试用版练习。</p>',
+                '<button id="handwriting-open" class="primary-button" type="button" aria-haspopup="dialog">打开试题</button>\n'
+                + opened_dialog)
+            paper_html = replace_once(paper_html, '</head>', script
+                                      + '  <link rel="stylesheet" href="/teacher-preview.css">\n</head>')
+            assets[paper2_preview.PAGE_URL] = ('text/html; charset=utf-8', paper_html.encode('utf-8'))
     html = replace_once(html, '<main>', '<main>\n' + controls)
     html = replace_once(html, '</head>', '  <link rel="stylesheet" href="/teacher-preview.css">\n</head>')
     assets.update({path: (mime, body.encode('utf-8')) for path, mime, body in (
