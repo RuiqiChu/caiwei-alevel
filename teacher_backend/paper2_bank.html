@@ -1,0 +1,31 @@
+<section class="paper2-bank" id="paper2-bank" aria-label="AS Physics Paper 2 题库">
+  <div class="p2-toolbar" id="p2-toolbar">
+    <label>年份 <select id="p2-year"><option value="">全部</option></select></label>
+    <label>主考点 <select id="p2-topic"><option value="">全部</option></select></label>
+    <label>题目 <select id="p2-collection">
+      <option value="">全部</option><option value="favorite">收藏</option><option value="note">有笔记</option>
+    </select></label>
+    <button id="p2-random" type="button" class="secondary-button">随机下一题</button>
+    <button id="p2-compose" type="button" class="primary-button">随机组卷</button>
+  </div>
+  <p id="p2-status" role="status">正在读取题库…</p>
+  <section id="p2-listing" aria-label="题目列表">
+    <div id="p2-list" class="p2-list"></div>
+    <nav class="p2-toolbar" aria-label="题库分页">
+      <button id="p2-previous" type="button" class="secondary-button">上一页</button>
+      <span id="p2-page"></span>
+      <button id="p2-next" type="button" class="secondary-button">下一页</button>
+    </nav>
+    <p><a href="/pages/physics-as-paper-2-pilot.html">打开原单题试点</a></p>
+  </section>
+  <section id="p2-viewer" aria-label="问答题练习" hidden></section>
+  <dialog id="p2-compose-dialog" class="p2-compose-dialog">
+    <form id="p2-quotas">
+      <div class="p2-toolbar p2-spread"><h2>按考点随机组卷</h2><button type="button" id="p2-close-compose" class="text-button">关闭</button></div>
+      <p>按完整大题抽取。当前年份与收藏筛选适用于组卷。</p>
+      <div id="p2-quota-controls"></div>
+      <p id="p2-quota-error" role="status"></p>
+      <button class="primary-button" type="submit">生成题卷</button>
+    </form>
+  </dialog>
+</section>
