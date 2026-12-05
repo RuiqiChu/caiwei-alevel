@@ -36,6 +36,10 @@ main{max-width:1690px;margin:0 auto;padding:0 42px}.intro{display:flex;justify-c
 #question-title{scroll-margin-top:24px}
 .electronic-question .electronic-choices{padding:0;margin:24px 0;list-style:none}
 .electronic-choices li{padding:0;margin:0 0 8px}
+.electronic-question .illustrated-choice{display:grid;grid-template-columns:auto minmax(0,1fr);align-items:start;gap:10px}
+.electronic-question .illustrated-choice figure{margin:0 0 14px}
+.electronic-question .illustrated-choice img{width:auto;max-width:100%;max-height:190px}
+.electronic-question .illustrated-choice figcaption{display:none}
 .choice-button{color:inherit;font:inherit;line-height:inherit;background:#fafbf8;border:1px solid #d6dfd1;border-radius:6px}
 .choice-button:disabled{opacity:1;cursor:default}
 .choice-button:focus-visible,.practice-nav button:focus-visible,.random-ranges summary:focus-visible{outline:2px solid var(--green);outline-offset:3px}

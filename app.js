@@ -3121,7 +3121,15 @@ function renderQuestionContent(article,body,questionId,onChoose=null){
       if(!onChoose)option.className='printed-choice';
       const letter=document.createElement('strong');letter.className='choice-label';letter.textContent=choice.label;
       const wording=document.createElement('span');appendRuns(wording,choice.cells[0]);
-      option.append(letter,wording);li.append(option);list.append(li);
+      option.append(letter,wording);li.append(option);
+      if(choice.blocks?.length){
+        li.classList.add('illustrated-choice');
+        appendBlocks(li,choice.blocks,null,null);
+        if(onChoose)li.addEventListener('click',event=>{
+          if(!option.contains(event.target)&&!option.disabled&&!window.getSelection()?.toString())option.click();
+        });
+      }
+      list.append(li);
     }
     article.append(list);
   }
