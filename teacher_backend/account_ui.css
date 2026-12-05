@@ -1,0 +1,41 @@
+.account-topbar { position: sticky; top: 0; z-index: 15; }
+.account-topbar.classroom-topbar { align-items: flex-start; }
+.account-topbar.classroom-topbar .brand { margin-block: 4px; }
+#classroom-account { display: flex; gap: 6px; align-items: center; margin: 0 0 0 auto; flex: 0 1 auto; min-width: 0; }
+#classroom-account button, #account-dialog button, #teacher-dialog button {
+  cursor: pointer; background: #fff; color: #214335; border: 1px solid #a9b9af; border-radius: 6px;
+  padding: 7px 10px; min-height: 38px; font: 600 13px/1.3 system-ui, sans-serif;
+}
+#classroom-account button { min-height: 40px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#classroom-account button:hover, #account-dialog button:hover, #teacher-dialog button:hover { background: #eef4ef; }
+#classroom-account [hidden], #account-dialog [hidden], #teacher-dialog [hidden] { display: none !important; }
+#classroom-account #account-sync-status {
+  position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; margin: 0;
+}
+#account-dialog, #teacher-dialog {
+  --ink: #203a31; --line: #b8c8bd; --green-dark: #254c3c; box-sizing: border-box;
+  width: min(26rem, calc(100vw - 24px)); max-height: calc(100dvh - 28px); margin: auto;
+  padding: 18px; color: var(--ink); background: #fff; border: 1px solid var(--line); border-radius: 10px;
+  font: 400 15px/1.55 system-ui, sans-serif; overflow: auto; position: fixed; inset: 0;
+}
+#teacher-dialog { width: min(45rem, calc(100vw - 24px)); }
+#account-dialog::backdrop, #teacher-dialog::backdrop { background: #172b2590; }
+#account-dialog .daily-dialog-header, #teacher-dialog .daily-dialog-header,
+#account-dialog .study-dialog-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+#account-dialog h2, #teacher-dialog h2 { font-size: 18px; margin: 0; }
+#account-dialog .settings-bank { display: grid; gap: 4px; margin: 12px 0; }
+#account-dialog input {
+  box-sizing: border-box; width: 100%; color: #203a31; background: #fff; border: 1px solid #a9b9af;
+  padding: 7px 10px; min-height: 40px; border-radius: 5px; font: inherit;
+}
+#account-dialog .study-dialog-actions { justify-content: flex-end; }
+#account-dialog [value="login"] { background: #285342; color: #fff; }
+#teacher-dialog a { color: #255644; }
+@media (max-width: 540px) {
+  .account-topbar.classroom-topbar { padding-inline: 14px; }
+  .account-topbar.classroom-topbar .brand { min-width: 0; flex: 1 1 110px; letter-spacing: .5px; }
+  #classroom-account { max-width: 55%; }
+  #classroom-account button { font-size: 12px; padding-inline: 7px; }
+  #teacher-open { flex-shrink: 0; }
+  .account-lab-topbar { flex-wrap: wrap; }
+}

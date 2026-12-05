@@ -3,7 +3,17 @@
   const status = $('p2-status');
   const list = $('p2-list');
   const viewer = $('p2-viewer');
+  const stickyHeader = document.querySelector('.account-topbar');
+  if (stickyHeader) {
+    const alignTools = () => viewer.style.setProperty('--p2-tools-top', `${stickyHeader.offsetHeight}px`);
+    alignTools();
+    if (typeof ResizeObserver === 'function') new ResizeObserver(alignTools).observe(stickyHeader);
+  }
   const pageSize = 18;
+  const bankRoot = $('paper2-bank');
+  const api = bankRoot.dataset.paperApi || '/api/paper2/';
+  const subjectCode = bankRoot.dataset.subjectCode || '9702';
+  const syncEnabled = bankRoot.hasAttribute('data-account-progress');
   const prefix = 'caiwei-physics:practice:';
   const seed = '9702-2025-MJ-24-Q01';
   let catalogue = [];
@@ -14,6 +24,8 @@
   let renderVersion = 0;
   const seen = new Set();
   const drafts = new Map();
+  const completed = new Set();
+  let student = false;
   const session = fetch('/api/account/session').then(response => response.json()).catch(() => ({}));
 
   function element(tag, text, attributes = {}) {
@@ -62,7 +74,7 @@
   }
 
   function title(row) {
-    return `${row.year} ${row.season} · 9702/${row.component} · Q${row.number}`;
+    return `${row.year} ${row.season} · ${subjectCode}/${row.component} · Q${row.number}`;
   }
 
   function renderList() {
@@ -70,7 +82,7 @@
     const pages = Math.max(1, Math.ceil(rows.length / pageSize));
     page = Math.min(page, pages - 1);
     status.textContent = paper ? `随机试卷 · ${rows.length} 道大题 · ${rows.reduce((n, row) => n + row.marks, 0)} 分`
-      : `${rows.length} 道大题`;
+      : `${rows.length} 道大题${student && syncEnabled ? ` · 已完成 ${rows.filter(row => completed.has(row.id)).length} 道` : ''}`;
     $('p2-page').textContent = `${page + 1} / ${pages}`;
     $('p2-previous').disabled = page === 0;
     $('p2-next').disabled = page + 1 === pages;
@@ -79,7 +91,8 @@
     if (paper) list.append(button('退出随机试卷', () => { paper = null; showList(); }));
     rows.slice(page * pageSize, (page + 1) * pageSize).forEach((row, i) => {
       const position = paper ? `第 ${page * pageSize + i + 1} 题 · ` : '';
-      list.append(button(`${position}${title(row)} · ${row.marks} 分`, () => openQuestion(row)));
+      const label = `${position}${title(row)} · ${row.marks} 分${completed.has(row.id) ? ' · 已完成' : ''}`;
+      list.append(button(label, () => openQuestion(row)));
     });
     if (!rows.length) list.append(element('p', '当前筛选没有题目。'));
   }
@@ -192,94 +205,163 @@
     return container;
   }
 
-  function createPad(part, index, draft) {
-    const section = element('section', '', {class: 'p2-pad'});
-    const label = element('div', `答题区 ${part.label}${part.marks === null ? '' : ` · ${part.marks} 分`}`, {class: 'p2-toolbar p2-spread'});
-    const canvas = element('canvas', '', {class: 'p2-canvas', width: '1080', height: '320',
-      'aria-label': `书写 ${part.label}`});
-    const ctx = canvas.getContext('2d');
-    let pointer = null;
-    let previous;
-    const pad = {canvas, hasInk: false, label: part.label};
-    function reset() {
-      ctx.fillStyle = '#fff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
-      pad.hasInk = false;
-      draft.ink.delete(index);
-    }
-    const ink = draft.ink.get(index);
-    reset();
-    if (ink) { ctx.putImageData(ink, 0, 0); pad.hasInk = true; draft.ink.set(index, ink); }
-    label.append(button('清空', reset, 'text-button'));
-    section.append(label, canvas);
-    function point(event) {
-      const rect = canvas.getBoundingClientRect();
-      return [(event.clientX - rect.left) * canvas.width / rect.width,
-        (event.clientY - rect.top) * canvas.height / rect.height];
-    }
-    function draw(from, to) {
-      ctx.strokeStyle = '#182c35';
-      ctx.lineWidth = 4;
+  function createWorksheet(question, draft) {
+    const section = element('section', '', {class: 'p2-worksheet', 'aria-label': '原卷答题区'});
+    const toolbar = element('div', '', {class: 'p2-toolbar p2-paper-tools', 'aria-label': '手写工具'});
+    const viewport = element('div', '', {class: 'p2-paper-viewport'});
+    const pages = element('div', '', {class: 'p2-paper-pages'});
+    const history = draft.strokes;
+    const boards = new Map();
+    let tool = matchMedia('(pointer: coarse)').matches ? 'browse' : 'ink';
+    let active = null;
+
+    function draw(board, mode, from, to) {
+      const {canvas, ctx} = board;
+      ctx.globalCompositeOperation = mode === 'erase' ? 'destination-out' : 'source-over';
+      ctx.strokeStyle = '#1955ce';
+      ctx.lineWidth = canvas.width * (mode === 'erase' ? .023 : .004);
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(...from);
-      ctx.lineTo(...to);
+      ctx.moveTo(from.x * canvas.width, from.y * canvas.height);
+      ctx.lineTo(to.x * canvas.width + .01, to.y * canvas.height + .01);
       ctx.stroke();
-      pad.hasInk = true;
     }
-    canvas.addEventListener('pointerdown', event => {
-      if (pointer !== null || event.button !== 0) return;
-      pointer = event.pointerId;
-      canvas.setPointerCapture(pointer);
-      previous = point(event);
-      draw(previous, [previous[0] + 0.1, previous[1]]);
-    });
-    canvas.addEventListener('pointermove', event => {
-      if (event.pointerId !== pointer) return;
-      const next = point(event);
-      draw(previous, next);
-      previous = next;
-    });
-    function finish(event) {
-      if (event.pointerId !== pointer) return;
-      pointer = null;
-      draft.ink.set(index, ctx.getImageData(0, 0, canvas.width, canvas.height));
-    }
-    canvas.addEventListener('pointerup', finish);
-    canvas.addEventListener('lostpointercapture', finish);
-    return {section, pad};
-  }
 
-  function composeSheets(question, pads) {
-    const sheets = [];
-    for (let first = 0; first < pads.length; first += 4) {
-      const block = pads.slice(first, first + 4);
-      const indices = block.map((_, offset) => first + offset);
-      const submitted = indices.filter(i => pads[i].hasInk);
-      if (!submitted.length) continue;
-      const image = document.createElement('canvas');
-      image.width = 1080;
-      image.height = block.length * 364;
-      const ctx = image.getContext('2d');
-      block.forEach((pad, offset) => {
-        const top = offset * 364;
-        ctx.fillStyle = '#e5e5e5';
-        ctx.fillRect(0, top, image.width, 44);
-        ctx.fillStyle = '#25383b';
-        ctx.font = '22px sans-serif';
-        ctx.fillText(`${pad.label}${pad.hasInk ? '' : ' — blank'}`, 18, top + 31);
-        ctx.drawImage(pad.canvas, 0, top + 44);
-      });
-      sheets.push({indices, submitted, png: image.toDataURL('image/png').split(',')[1]});
+    function repaint(page) {
+      const board = boards.get(page);
+      if (!board?.ready) return;
+      board.ctx.clearRect(0, 0, board.canvas.width, board.canvas.height);
+      for (const stroke of history) {
+        if (stroke.page !== page) continue;
+        if (stroke.tool === 'clear') {
+          board.ctx.clearRect(0, 0, board.canvas.width, board.canvas.height);
+          continue;
+        }
+        stroke.points.forEach((point, i) => draw(board, stroke.tool, stroke.points[i-1] || point, point));
+      }
     }
-    return request(`/api/paper2/grade?id=${question.id}`, {
-      method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(sheets),
+
+    const undo = button('撤销', () => {
+      const stroke = history.pop();
+      if (stroke) repaint(stroke.page);
+      undo.disabled = !history.length;
     });
+    const modes = new Map();
+    function selectTool(value) {
+      tool = value;
+      pages.dataset.tool = value;
+      for (const [mode, control] of modes) control.setAttribute('aria-pressed', String(mode === value));
+    }
+    for (const [value, label] of [['ink','书写'],['erase','橡皮'],['browse','浏览']]) {
+      const control = button(label, () => selectTool(value));
+      modes.set(value, control);
+      toolbar.append(control);
+    }
+    selectTool(tool);
+    undo.disabled = !history.length;
+    const zoomLabel = element('label', '缩放 ');
+    const zoom = element('select', '', {'aria-label': '原卷缩放'});
+    for (const [value, label] of [['100','适合宽度'],['125','125%'],['150','150%'],['200','200%']]) {
+      zoom.append(element('option', label, {value}));
+    }
+    zoom.addEventListener('change', () => { pages.style.width = zoom.value + '%'; });
+    zoomLabel.append(zoom);
+    toolbar.append(undo, zoomLabel);
+    viewport.append(pages);
+    section.append(toolbar, viewport);
+
+    question.qp_images.forEach((url, i) => {
+      const page = question.qp_pages[i];
+      const frame = element('div', '', {class: 'p2-paper-sheet'});
+      const image = element('img', '', {src: url, alt: '原卷题面 · 第 ' + page + ' 页', draggable: 'false'});
+      const canvas = element('canvas', '', {'aria-label': '在原卷第 ' + page + ' 页书写', 'data-paper-page': page});
+      const board = {page, image, canvas, ctx: canvas.getContext('2d'), ready: false};
+      boards.set(page, board);
+      const pageHeading = element('div', '', {class: 'p2-toolbar p2-spread p2-paper-label'});
+      pageHeading.append(element('span', '原卷第 ' + page + ' 页'),
+        button('清空本页', () => {
+          history.push({page, tool: 'clear'});
+          repaint(page);
+          undo.disabled = false;
+        }, 'text-button'));
+      pages.append(pageHeading, frame);
+      frame.append(image, canvas);
+      function initialize() {
+        canvas.width = image.naturalWidth;
+        canvas.height = image.naturalHeight;
+        board.ready = canvas.width > 0 && canvas.height > 0;
+        repaint(page);
+      }
+      image.addEventListener('load', initialize, {once: true});
+      if (image.complete && image.naturalWidth) initialize();
+
+      function position(event) {
+        const rect = canvas.getBoundingClientRect();
+        return {x: (event.clientX - rect.left) / rect.width, y: (event.clientY - rect.top) / rect.height};
+      }
+      canvas.addEventListener('pointerdown', event => {
+        if (!board.ready || active || tool === 'browse' || event.button !== 0) return;
+        const point = position(event);
+        const stroke = {page, tool, points: [point]};
+        active = {pointer: event.pointerId, stroke};
+        canvas.setPointerCapture(event.pointerId);
+        history.push(stroke);
+        draw(board, tool, point, point);
+        undo.disabled = false;
+      });
+      canvas.addEventListener('pointermove', event => {
+        if (active?.pointer !== event.pointerId) return;
+        const {stroke} = active;
+        const samples = event.getCoalescedEvents?.() || [];
+        for (const sample of samples.length ? samples : [event]) {
+          const point = position(sample);
+          draw(board, stroke.tool, stroke.points.at(-1), point);
+          stroke.points.push(point);
+        }
+      });
+      function finish(event) {
+        if (active?.pointer === event.pointerId) active = null;
+      }
+      canvas.addEventListener('pointerup', finish);
+      canvas.addEventListener('pointercancel', finish);
+      canvas.addEventListener('lostpointercapture', finish);
+    });
+
+    function markedBoards() {
+      return [...boards.values()].filter(({ready, canvas, ctx}) => {
+        if (!ready) return false;
+        const pixels = ctx.getImageData(0, 0, canvas.width, canvas.height).data;
+        for (let i = 3; i < pixels.length; i += 4) if (pixels[i]) return true;
+        return false;
+      });
+    }
+    function submission(marked) {
+      const sheets = marked.map(({page, image, canvas}) => {
+        const paper = document.createElement('canvas');
+        const maxEncoded = (768 * 1024 / 3) * 4;
+        for (const limit of [1600, 1250, 960]) {
+          const scale = Math.min(1, limit / Math.max(canvas.width, canvas.height));
+          paper.width = Math.round(canvas.width * scale);
+          paper.height = Math.round(canvas.height * scale);
+          const ctx = paper.getContext('2d', {alpha: false});
+          ctx.drawImage(image, 0, 0, paper.width, paper.height);
+          ctx.drawImage(canvas, 0, 0, paper.width, paper.height);
+          const png = paper.toDataURL('image/png').split(',')[1];
+          if (png.length <= maxEncoded) return {page, png};
+        }
+        throw new Error('该原卷页压缩后仍超出批改图片大小，请查看官方评分标准。');
+      });
+      return request(api + 'grade?id=' + question.id, {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({pages: sheets}),
+      });
+    }
+    return {section, markedBoards, submission};
   }
 
   function feedback(result) {
     const panel = element('div', '', {class: 'p2-feedback'});
-    panel.append(element('h3', result.needs_review ? 'AI 批改 · 有小问需复核' : `AI 批改 · ${result.score} / ${result.maximum} 分`));
+    panel.append(element('h3', result.needs_review ? 'AI 批改 · 有笔迹需复核' : `AI 批改 · ${result.score} / ${result.maximum} 分`));
+    if (result.review_reason) panel.append(element('p', result.review_reason));
     for (const part of result.parts) {
       const score = part.needs_review ? '待复核' : `${part.score} / ${part.maximum} 分`;
       panel.append(element('p', `${part.label} · ${score}${part.answered ? '' : ' · 未作答'}`));
@@ -291,7 +373,7 @@
   }
 
   async function showSolution(question, target, draft) {
-    if (!draft.solution) draft.solution = await request(`/api/paper2/solution?id=${question.id}`);
+    if (!draft.solution) draft.solution = await request(`${api}solution?id=${question.id}`);
     if (selected?.id !== question.id) return;
     const solution = draft.solution;
     target.replaceChildren();
@@ -350,7 +432,7 @@
   }
 
   function renderQuestion(question) {
-    const draft = drafts.get(question.id) || {ink: new Map()};
+    const draft = drafts.get(question.id) || {strokes: []};
     drafts.set(question.id, draft);
     const navigation = element('div', '', {class: 'p2-toolbar'});
     const favorite = button('', () => {
@@ -370,46 +452,53 @@
       if (index > 0) navigation.append(button('试卷上一题', () => openQuestion(paper[index - 1])));
       if (index + 1 < paper.length) navigation.append(button('试卷下一题', () => openQuestion(paper[index + 1])));
     }
-    const columns = element('div', '', {class: 'p2-paper'});
-    const source = element('section');
-    source.append(element('h3', '原卷题面'), element('p', `${question.qp_file} · 页 ${question.qp_pages.join(', ')}`,
-      {class: 'p2-caption'}), figures(question.qp_images, question.qp_pages, '原卷题面'));
+    const worksheet = createWorksheet(question, draft);
     const answer = element('section');
-    answer.append(element('h3', '答题区'));
     if (!question.gradable) answer.append(element('p', '分值或评分细则待复核。完成后可对照官方评分标准。'));
-    const parts = question.parts.length ? question.parts : [{label: '整题', marks: null}];
-    const pads = parts.map((part, index) => {
-      const {section, pad} = createPad(part, index, draft);
-      answer.append(section);
-      return pad;
-    });
     const actions = element('div', '', {class: 'p2-toolbar'});
     const message = element('p', '', {role: 'status'});
     const solution = element('section', '', {class: 'p2-solution', 'aria-label': '批改与评分标准'});
     const reveal = button('完成作答，查看评分标准', async () => {
-      try { await showSolution(question, solution, draft); }
-      catch (error) { message.textContent = error.message; }
+      try {
+        await showSolution(question, solution, draft);
+        if (syncEnabled && student && worksheet.markedBoards().length && !completed.has(question.id)) {
+          await request(`${api}complete?id=${question.id}`, {method: 'POST'});
+          completed.add(question.id);
+          message.textContent = '作答进度已同步。';
+        }
+      } catch (error) { message.textContent = error.message; }
     });
-    if (question.gradable) {
+    if (question.gradable && syncEnabled && !student) {
+      actions.append(element('a', '登录后使用 AI 批改', {href: '/?account=login', class: 'secondary-button'}));
+    }
+    if (question.gradable && (!syncEnabled || student)) {
       const grade = button('AI 批改', async () => {
-        if (!pads.some(pad => pad.hasInk)) { message.textContent = '请先在答题区填写答案。'; return; }
+        const marked = worksheet.markedBoards();
+        if (!marked.length) { message.textContent = '请先在原卷上作答。'; return; }
         grade.disabled = true;
         message.textContent = '正在识别手写答案并按评分标准批改…';
         try {
-          draft.result = await composeSheets(question, pads);
+          draft.result = await worksheet.submission(marked);
+          if (syncEnabled) completed.add(question.id);
           await showSolution(question, solution, draft);
           message.textContent = '';
         } catch (error) { message.textContent = error.message; }
         finally { grade.disabled = false; }
       }, 'primary-button');
       actions.append(grade);
+      if (syncEnabled) answer.append(element('p', 'AI 批改会将写过的原卷页面和笔迹发送给硅基流动。课堂账号同步得分与评语。'));
     }
     actions.append(reveal);
     answer.append(actions, message, solution);
-    columns.append(source, answer);
     viewer.replaceChildren(navigation, element('h2', `${title(question)} · ${question.marks} 分`),
-      columns, notesAndDifficulty(question));
+      element('p', question.qp_file, {class: 'p2-caption'}), worksheet.section, answer, notesAndDifficulty(question));
     if (draft.solution) showSolution(question, solution, draft);
+    else if (syncEnabled && student && completed.has(question.id)) {
+      request(`${api}progress?id=${question.id}`).then(saved => {
+        draft.result = saved.result;
+        return showSolution(question, solution, draft);
+      }).catch(error => { message.textContent = error.message; });
+    }
   }
 
   async function openQuestion(row) {
@@ -422,7 +511,7 @@
     status.textContent = '正在读取试题…';
     viewer.replaceChildren(button('返回题库', showList));
     try {
-      const question = await request(`/api/paper2/question?id=${row.id}`);
+      const question = await request(`${api}question?id=${row.id}`);
       if (version !== renderVersion) return;
       status.textContent = paper ? `随机试卷 · 第 ${paper.indexOf(row) + 1} / ${paper.length} 题` : '';
       renderQuestion(question);
@@ -432,9 +521,18 @@
   }
 
   async function start() {
-    const payload = await request('/api/paper2/catalogue');
+    const payload = await request(api + 'catalogue');
     catalogue = payload.questions;
     topics = payload.topics;
+    if (syncEnabled) {
+      student = (await session).account?.role === 'student';
+      if (student) {
+        try {
+          const progress = await request(api + 'progress');
+          for (const id of progress.completed) completed.add(id);
+        } catch (error) { console.warn('Written practice progress is temporarily unavailable.', error.message); }
+      }
+    }
     for (const year of [...new Set(catalogue.map(row => row.year))]) {
       $('p2-year').append(element('option', String(year), {value: year}));
     }

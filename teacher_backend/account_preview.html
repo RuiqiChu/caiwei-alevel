@@ -1,8 +1,3 @@
-    <nav class="study-entry" aria-label="账号试用">
-      <button id="account-open" class="secondary-button" type="button" aria-haspopup="dialog" disabled>账号试用</button>
-      <button id="teacher-open" class="secondary-button" type="button" aria-haspopup="dialog" hidden>教师后台</button>
-      <p id="account-sync-status" role="status"></p>
-    </nav>
     <dialog id="account-dialog" class="study-dialog" aria-labelledby="account-title">
       <div class="daily-dialog-header">
         <h2 id="account-title">本地账号试用</h2>
@@ -29,6 +24,15 @@
         <h2 id="teacher-title">教师后台</h2>
         <button id="teacher-close" class="text-button" type="button">关闭</button>
       </div>
+      <section class="teacher-ranking" aria-labelledby="teacher-students-title">
+        <h3 id="teacher-students-title">注册学生账号</h3>
+        <p id="teacher-students-status" role="status"></p>
+        <ul id="teacher-student-names" aria-label="学生用户名"></ul>
+        <div class="teacher-filters" id="teacher-student-pages" hidden>
+          <button id="teacher-student-prev" class="secondary-button" type="button">上一页</button>
+          <button id="teacher-student-next" class="secondary-button" type="button">下一页</button>
+        </div>
+      </section>
       <div class="teacher-filters">
         <label>题库
           <select id="teacher-bank">

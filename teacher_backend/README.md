@@ -15,7 +15,7 @@ python -B teacher_backend/account_preview.py --database ../caiwei-accounts.sqlit
 
 GitHub Pages 托管静态练习页面。教师后台和账号同步需要运行 Python 服务。本地试用服务只监听回环地址。
 
-## AS Physics Paper 2 本地题库
+## AS Physics Paper 2 手写批改试点
 
 在已有 Paper 2 试点数据的电脑上，从发布仓库根目录启动服务。把下面的工作区路径换成原有项目根目录。
 
@@ -23,4 +23,4 @@ GitHub Pages 托管静态练习页面。教师后台和账号同步需要运行 
 python -B teacher_backend/account_preview.py --database ../caiwei-accounts.sqlite --paper2-workspace 'D:\你的项目目录'
 ```
 
-工作区的 `data/working/pilots/9702_p2/` 需包含 `pilot.sqlite` 和 `captures/`。已有完整题库的工作区还需包含 `bank.sqlite` 和 `bank_captures/`。打开本地首页，点击「AS Physics Paper 2」。完整题库支持按考点组卷、手写作答和 AI 批改，并保留原单题试点入口。相关资料留在本机。批改密钥从本机 `SILICONFLOW_API_KEY` 环境变量读取。
+工作区的 `data/working/pilots/9702_p2/` 需包含试点 SQLite 和 `captures/` 中的原题图及 MS 截图。这些资料留在本机。打开本地首页，点击「AS Physics Paper 2」。批改密钥从本机 `SILICONFLOW_API_KEY` 环境变量读取。

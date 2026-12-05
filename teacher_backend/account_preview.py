@@ -33,7 +33,9 @@ BANKS = {('0625', '2'): '0625', ('9702', '1'): '9702-as', ('0620', '2'): '0620',
 API = '/api/account/'
 COOKIE = 'caiwei_account_preview'
 SESSION_SECONDS = 7 * 24 * 60 * 60
+STUDENT_ACCOUNTS_PAGE_SIZE = 25
 USERNAME = re.compile(r'[a-z0-9][a-z0-9_-]{2,31}')
+TEACHER_USERNAME = re.compile(r'[\u3400-\u9fff]{3,32}')
 TOKEN = re.compile(r'[A-Za-z0-9_-]{43}')
 EVENT_ID = re.compile(r'[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}')
 PASSWORD_SLOTS = BoundedSemaphore(2)
@@ -97,11 +99,12 @@ def read_sqlite_answers(database, expected, answers):
                 answers[bank][qid] = answer
 
 
-def credentials(payload, *, registering=False):
+def credentials(payload, *, registering=False, teacher=False):
     user = payload.get('username')
     password = payload.get('password')
     user = user.strip().lower() if isinstance(user, str) else ''
-    if not USERNAME.fullmatch(user) or not isinstance(password, str) or not 12 <= len(password) <= 128:
+    valid_name = USERNAME.fullmatch(user) or ((teacher or not registering) and TEACHER_USERNAME.fullmatch(user))
+    if not valid_name or not isinstance(password, str) or not 12 <= len(password) <= 128:
         if registering:
             raise RequestError(400, '用户名须为 3–32 位字母、数字、下划线或连字符，密码须为 12–128 个字符。')
         raise RequestError(401, '用户名或密码不正确。')
@@ -247,6 +250,16 @@ class AccountStore:
             'difficulty': [{'bank': b, 'questionId': q, 'votes': n, 'average': s} for b, q, n, s in difficulty],
         }
 
+    def student_accounts(self, offset):
+        per_page = STUDENT_ACCOUNTS_PAGE_SIZE
+        with closing(self.connect()) as connection, connection:
+            connection.execute('BEGIN')
+            total = connection.execute("SELECT COUNT(*) FROM accounts WHERE role='student'").fetchone()[0]
+            offset = min(offset, max(0, (total - 1) // per_page * per_page))
+            rows = connection.execute("""SELECT username FROM accounts WHERE role='student'
+                ORDER BY username LIMIT ? OFFSET ?""", (per_page, offset)).fetchall()
+        return {'total': total, 'offset': offset, 'pageSize': per_page, 'usernames': [row[0] for row in rows]}
+
     def sync(self, account_id, bank, cursor, events):
         with closing(self.connect()) as connection, connection:
             connection.execute('BEGIN IMMEDIATE' if events else 'BEGIN')
@@ -295,7 +308,30 @@ def validate_sync(payload, answer_key):
     return bank, cursor, rows
 
 
-def preview_assets(site, paper2=None, paper2_workspace=None, bank=None):
+def add_paper4_page(assets, site, *, sync_progress):
+    spec = paper2_bank.PAPER4
+    page_path = site / spec.page.lstrip('/')
+    if not page_path.is_file():
+        return
+    page = page_path.read_text('utf-8')
+    marker = re.compile(r'<p class="subject-availability" id="physics-igcse-paper-4-availability">[^\n]*?</p>')
+    if len(marker.findall(page)) != 1:
+        raise ValueError('The published site lacks the Paper 4 practice placeholder.')
+    template = (HERE / 'paper2_bank.html').read_text('utf-8')
+    controls = ' data-account-progress' if sync_progress else ''
+    template = template.replace('id="paper2-bank"', f'id="paper2-bank"{controls} data-paper-api="{spec.api}" '
+                                f'data-subject-code="{spec.subject_code}"', 1)
+    template = template.replace(paper2_bank.PAPER2.label, spec.label)
+    template = '\n'.join(line for line in template.splitlines() if 'physics-as-paper-2-pilot.html' not in line)
+    page = marker.sub(lambda _: template, page, count=1)
+    page = page.replace('</head>', '  <link rel="stylesheet" href="/paper2-bank.css">\n'
+                        '  <script src="/paper2-bank.js" defer></script>\n</head>', 1)
+    assets[spec.page] = 'text/html; charset=utf-8', page.encode('utf-8')
+    assets['/paper2-bank.css'] = 'text/css; charset=utf-8', (HERE / 'paper2_bank.css').read_bytes()
+    assets['/paper2-bank.js'] = 'text/javascript; charset=utf-8', (HERE / 'paper2_bank.js').read_bytes()
+
+
+def preview_assets(site, paper2=None, paper2_workspace=None, bank=None, *, paper4=None, standalone_account_ui=False):
     def replace_once(source, before, after):
         if source.count(before) != 1:
             raise ValueError(f'The account preview template differs from the release: {before}')
@@ -303,6 +339,8 @@ def preview_assets(site, paper2=None, paper2_workspace=None, bank=None):
 
     app = (site / 'app.js').read_text(encoding='utf-8')
     controller = (HERE / 'account_preview.js').read_text(encoding='utf-8')
+    if not standalone_account_ui:
+        controller = (HERE / 'account_ui.js').read_text(encoding='utf-8') + '\n' + controller
     app = replace_once(app, 'function renderAccuracyRadar(', controller + '\n\nfunction renderAccuracyRadar(')
     app = replace_once(app, 'new PracticeProgress(progressChanged,pageBank)', 'new AccountPreviewProgress(progressChanged,pageBank)')
     app = replace_once(app, "const storageNote=progress.persistent?'进度保存在当前浏览器。'",
@@ -312,7 +350,9 @@ def preview_assets(site, paper2=None, paper2_workspace=None, bank=None):
     app = replace_once(app, 'state.selected=progress.lastId;', """const linkedQuestion=new URLSearchParams(location.search).get('question');
     state.selected=catalogue.items.some(row=>row.question_id===linkedQuestion)?linkedQuestion:progress.lastId;""")
     html = (site / 'index.html').read_text(encoding='utf-8')
-    controls = (HERE / 'account_preview.html').read_text(encoding='utf-8')
+    controls = ((HERE / 'account_nav.html').read_text(encoding='utf-8')
+                + (HERE / 'account_preview.html').read_text(encoding='utf-8'))
+    controls = controls.replace('登录 / 注册', '账号试用', 1)
     assets = {}
     if paper2:
         controls = replace_once(
@@ -360,7 +400,10 @@ def preview_assets(site, paper2=None, paper2_workspace=None, bank=None):
                 assets[paper2_preview.PAGE_URL] = ('text/html; charset=utf-8', page.encode('utf-8'))
                 assets['/paper2-bank.css'] = ('text/css; charset=utf-8', (HERE / 'paper2_bank.css').read_bytes())
                 assets['/paper2-bank.js'] = ('text/javascript; charset=utf-8', (HERE / 'paper2_bank.js').read_bytes())
-    html = replace_once(html, '<main>', '<main>\n' + controls)
+    if paper4:
+        add_paper4_page(assets, site, sync_progress=standalone_account_ui)
+    if not standalone_account_ui:
+        html = replace_once(html, '<main>', '<main>\n' + controls)
     html = replace_once(html, '</head>', '  <link rel="stylesheet" href="/teacher-preview.css">\n</head>')
     assets.update({path: (mime, body.encode('utf-8')) for path, mime, body in (
         ('/', 'text/html; charset=utf-8', html),
@@ -372,6 +415,9 @@ def preview_assets(site, paper2=None, paper2_workspace=None, bank=None):
 
 
 class PreviewHandler(SimpleHTTPRequestHandler):
+    cookie_name = COOKIE
+    cookie_scope = f'Path={API}; HttpOnly; SameSite=Strict'
+
     def __init__(self, request, client_address, server):
         super().__init__(request, client_address, server, directory=str(server.site))
 
@@ -388,7 +434,7 @@ class PreviewHandler(SimpleHTTPRequestHandler):
         self.send_header('Cache-Control', 'no-store')
         self.send_header('X-Content-Type-Options', 'nosniff')
         if cookie is not None:
-            self.send_header('Set-Cookie', f'{COOKIE}={cookie}; Path={API}; HttpOnly; SameSite=Strict; '
+            self.send_header('Set-Cookie', f'{self.cookie_name}={cookie}; {self.cookie_scope}; '
                              f'Max-Age={SESSION_SECONDS if cookie else 0}')
         self.end_headers()
         if self.command != 'HEAD':
@@ -401,7 +447,7 @@ class PreviewHandler(SimpleHTTPRequestHandler):
     def current_token(self):
         try:
             cookies = SimpleCookie(self.headers.get('Cookie', ''))
-            token = cookies[COOKIE].value if COOKIE in cookies else ''
+            token = cookies[self.cookie_name].value if self.cookie_name in cookies else ''
         except CookieError:
             return ''
         return token if TOKEN.fullmatch(token) else ''
@@ -456,17 +502,26 @@ class PreviewHandler(SimpleHTTPRequestHandler):
         request = urlsplit(self.path)
         path = request.path
         try:
+            paper4 = getattr(self.server, 'paper4_bank', None)
+            if paper4 and path.startswith((paper4.spec.api, paper4.spec.image)):
+                return paper2_bank.bank_response(self, path, request.query, paper4)
             if path.startswith((paper2_bank.API, paper2_bank.IMAGE)):
                 return paper2_bank.bank_response(self, path, request.query)
             if path == API + 'session':
                 return self.reply(200, {'account': self.server.store.session(self.current_token())})
             if path == API + 'ratings':
                 return self.rating_request()
+            if path == API + 'teacher-students':
+                self.require_role('teacher')
+                offsets = parse_qs(request.query, keep_blank_values=True).get('offset', ['0'])
+                if len(offsets) != 1 or not re.fullmatch(r'[0-9]{1,9}', offsets[0]):
+                    raise RequestError(400, '无效的账号页码。')
+                return self.reply(200, self.server.store.student_accounts(int(offsets[0])))
             if path == API + 'teacher-rankings':
                 self.require_role('teacher')
                 banks = parse_qs(urlsplit(self.path).query).get('bank', ['all'])
-                known_bank = banks and (banks[0] in self.server.answer_key
-                                        or (self.server.paper2_bank and banks[0] == '9702-as-paper2'))
+                written_ids = {bank.spec.bank_id for bank in (self.server.paper2_bank, paper4) if bank}
+                known_bank = banks and (banks[0] in self.server.answer_key or banks[0] in written_ids)
                 if len(banks) != 1 or (banks[0] != 'all' and not known_bank):
                     raise RequestError(400, '无效的题库。')
                 return self.reply(200, self.server.store.teacher_rankings(None if banks[0] == 'all' else banks[0]))
@@ -535,6 +590,9 @@ class PreviewHandler(SimpleHTTPRequestHandler):
             return self.grade_handwriting(request.query)
         if path == paper2_bank.API + 'grade':
             return paper2_bank.grade_request(self, request.query)
+        paper4 = getattr(self.server, 'paper4_bank', None)
+        if paper4 and path == paper4.spec.api + 'grade':
+            return paper2_bank.grade_request(self, request.query, bank=paper4)
         store = self.server.store
         try:
             payload = self.body_json()
@@ -602,17 +660,21 @@ def main():
     if args.paper2_workspace and paper2 is None:
         parser.error('The selected workspace does not contain a built Paper 2 pilot')
     bank = None if args.paper2_pilot_only else paper2_bank.open_bank(paper2_workspace)
-    assets = preview_assets(site, paper2, paper2_workspace, bank)
+    paper4 = paper2_bank.open_bank(paper2_workspace, paper2_bank.PAPER4)
+    assets = preview_assets(site, paper2, paper2_workspace, bank, paper4=paper4)
     with ThreadingHTTPServer(('127.0.0.1', args.port), PreviewHandler) as server:
         server.store = store
         server.site = site
         server.assets = assets
         server.paper2 = paper2
         server.paper2_bank = bank
+        server.paper4_bank = paper4
         server.answer_key = answer_key
         server.question_banks = {qid: bank for bank, questions in answer_key.items() for qid in questions}
-        if bank:
-            server.question_banks.update({row[0]: '9702-as-paper2' for row in bank.query('SELECT question_id FROM bank_questions')})
+        for written in (bank, paper4):
+            if written:
+                server.question_banks.update({row[0]: written.spec.bank_id
+                                              for row in written.query('SELECT question_id FROM bank_questions')})
         server.auth_attempts = deque()
         server.auth_lock = Lock()
         print(f'Listening at http://127.0.0.1:{server.server_port}/', flush=True)

@@ -3,10 +3,12 @@
 from base64 import b64encode
 from http.client import IncompleteRead
 import json
+import logging
 from os import environ
 from struct import unpack
 import sys
 from threading import BoundedSemaphore
+import time
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
@@ -19,6 +21,7 @@ PAGE_PATH = '/handwriting-preview.js'
 GRADE_PATH = '/api/handwriting-preview/grade'
 MAX_IMAGE_BYTES = 768 * 1024
 GRADE_SLOT = BoundedSemaphore(1)
+MODEL_TIMEOUT = 42
 
 
 class GradeError(ValueError):
@@ -90,6 +93,11 @@ def call_model(image, key, question, answered):
     except (KeyError, TypeError, AttributeError, ValueError):
         raise GradeError(502, '模型返回的手写识别格式不完整，请重新提交。') from None
 
+    return score_pilot_transcripts(key, question, transcripts)
+
+
+def score_pilot_transcripts(key, question, transcripts):
+    answered = set(transcripts)
     parts = [{
         'ordinal': part['ordinal'], 'label': part['label'], 'question': part['prompt'],
         'printed_answer_line': part['answer_line'],
@@ -167,6 +175,23 @@ def collect_marks(result, pending):
     return marks
 
 
+def streamed_content(response, deadline):
+    fragments = []
+    for line in response:
+        if time.monotonic() > deadline:
+            raise TimeoutError
+        if not line.startswith(b'data:'):
+            continue
+        data = line[5:].strip()
+        if data == b'[DONE]':
+            return ''.join(fragments)
+        for choice in json.loads(data).get('choices', []):
+            content = choice.get('delta', {}).get('content')
+            if isinstance(content, str):
+                fragments.append(content)
+    raise IncompleteRead(b'')
+
+
 def request_model(key, instructions, content, max_tokens):
     request_body = {
         'model': MODEL, 'messages': [{'role': 'system', 'content': instructions},
@@ -176,28 +201,39 @@ def request_model(key, instructions, content, max_tokens):
         'temperature': 0.1,
         'max_tokens': max_tokens,
     }
-    request = Request(ENDPOINT, data=json.dumps(request_body).encode('utf-8'),
-                      headers={'Authorization': f'Bearer {key}', 'Content-Type': 'application/json'})
-    try:
-        with urlopen(request, timeout=80) as response:
-            payload = json.load(response)
-    except HTTPError as error:
-        if error.code in (401, 403):
-            raise GradeError(503, '硅基流动拒绝了调用，请核对密钥和模型权限。') from None
-        if error.code == 402:
-            raise GradeError(402, '硅基流动余额不足，请到控制台查看账户余额或欠费状态。') from None
-        if error.code == 429:
-            raise GradeError(429, '硅基流动当前限流，请稍后再试。') from None
-        raise GradeError(502, f'硅基流动返回 HTTP {error.code}，请稍后再试。') from None
-    except (OSError, IncompleteRead):
-        raise GradeError(502, '连接硅基流动超时或失败，请稍后再试。') from None
-    except (ValueError, UnicodeError):
-        raise GradeError(502, '硅基流动返回了无法读取的数据。') from None
-    try:
-        content = payload['choices'][0]['message']['content']
-        return json.loads(content)
-    except (KeyError, IndexError, TypeError, ValueError):
-        raise GradeError(502, '模型未返回有效的结构化结果，请重新提交。') from None
+    for attempt in range(2):
+        request_body['stream'] = bool(attempt)
+        request = Request(ENDPOINT, data=json.dumps(request_body).encode('utf-8'),
+                          headers={'Authorization': f'Bearer {key}', 'Content-Type': 'application/json'})
+        try:
+            deadline = time.monotonic() + MODEL_TIMEOUT
+            with urlopen(request, timeout=MODEL_TIMEOUT) as response:
+                if response.headers.get_content_type() == 'text/event-stream':
+                    reply = streamed_content(response, deadline)
+                else:
+                    reply = json.load(response)['choices'][0]['message']['content']
+            return json.loads(reply)
+        except HTTPError as error:
+            if error.code in (401, 403):
+                raise GradeError(503, '硅基流动拒绝了调用，请核对密钥和模型权限。') from None
+            if error.code == 402:
+                raise GradeError(402, '硅基流动余额不足，请到控制台查看账户余额或欠费状态。') from None
+            if error.code == 429:
+                raise GradeError(429, '硅基流动当前限流，请稍后再试。') from None
+            if attempt == 0 and error.code in (500, 502, 503, 504):
+                logging.warning('Retrying grading provider HTTP %s', error.code)
+                continue
+            raise GradeError(502, f'硅基流动返回 HTTP {error.code}，请稍后再试。') from None
+        except (OSError, IncompleteRead) as error:
+            if attempt == 0:
+                logging.warning('Retrying grading provider after %s', type(error).__name__)
+                continue
+            raise GradeError(502, '连接硅基流动超时或失败，请稍后再试。') from None
+        except (KeyError, IndexError, TypeError, ValueError):
+            if attempt == 0:
+                logging.warning('Retrying grading provider after an invalid response')
+                continue
+            raise GradeError(502, '模型未返回有效的结构化结果，请重新提交。') from None
 
 
 def normalize_result(result, question, answered):

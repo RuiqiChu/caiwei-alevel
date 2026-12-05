@@ -5,6 +5,8 @@
 .teacher-ranking{margin-top:14px;padding-top:10px;border-top:1px solid var(--line)}
 .teacher-ranking h3{margin:0 0 4px;font-size:15px;color:var(--green-dark)}
 .teacher-ranking>p,#teacher-status{color:#516463}
+#teacher-student-names{display:flex;flex-wrap:wrap;gap:6px 14px;max-height:128px;overflow:auto;list-style:none;margin:0;padding:0}
+#teacher-student-names li{font-size:13px;overflow-wrap:anywhere}
 .teacher-table-wrap{overflow-x:auto;margin-top:6px}
 .teacher-table-wrap table{width:100%;border-collapse:collapse;font-size:12px;font-variant-numeric:tabular-nums}
 .teacher-table-wrap th,.teacher-table-wrap td{text-align:left;padding:7px 8px;border-bottom:1px solid var(--line);white-space:nowrap}

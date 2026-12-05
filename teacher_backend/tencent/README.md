@@ -1,0 +1,17 @@
+# 正式站账号和 Paper 2 部署
+
+IGCSE Physics Paper 4 复用同一问答题服务。使用 `python -B data/working/pages_prototype/services/import_physics_paper4.py` 读取已核对的 0625 交接包，在 `data/working/pilots/0625_p4/` 生成 SQLite 和配套原卷页图。部署时把该目录中的 `bank.sqlite` 和 `bank_captures/` 一同交给服务器私有发布目录。入口为 `/pages/physics-igcse-paper-4.html`，学生只会看到交接包标为 READY 且已核对官方评分标准的题目。
+
+腾讯云上的 Caddy 继续读取 `/var/lib/caiwei-site/current`，并将首页、账号接口和 Paper 2 的相关路径转给仅监听回环地址的 `caiwei-account.service`。静态站同步切换发布目录后，账号服务会读取同一版本的界面与选择题答案键。`/api/account/health` 返回已加载的静态提交和 Paper 2、批改服务状态。
+
+部署包根目录包含 `services/` 以及 `data/working/pilots/9702_p2/` 下的 `pilot.sqlite`、`bank.sqlite`、所需试点图片和 `bank_captures/`。上传到服务器私有目录，校验 SHA-256，在服务器把包中的 `services/tencent/install.sh` 提取出来，再以管理员运行。
+
+```bash
+sudo bash install.sh <部署包路径> <版本标识>
+```
+
+硅基流动密钥由 `/etc/caiwei-account/environment` 提供，权限为 `0600`，文件中使用 `SILICONFLOW_API_KEY=...`。应用由独立的 `caiwei-account` 用户运行。学生账号、作答、日历、学习计划和 Paper 2 批改记录保存在 `/var/lib/caiwei-account/accounts.sqlite`。批改结果保留分数和评语，答题图片用于当次模型识别。测试账号数据库与正式数据库分开。
+
+安装脚本先校验 Caddy 配置和题库，再切换服务，健康检查未通过会恢复上一版服务与配置。上一版 Caddy 配置保存在 `/var/backups/caiwei-app.*`。日常检查可使用 `systemctl status caiwei-account`、`journalctl -u caiwei-account` 及 `curl -fsS https://caiweialevel.cn/api/account/health`。
+
+在线页面的账号入口由 `/account-ui.js` 单独加载。题库脚本或会话请求加载期间，右上角仍可打开登录窗口。教师账号登录后显示「教师后台」。管理员在服务器上以 `caiwei-account` 运行 `account_production.py --set-teacher <用户名>`，同时填写服务单元中的 `--site`、`--workspace`、`--database` 参数。密码从标准输入读取。已有同名教师账号会保留账号 ID 并退出旧会话。公开注册仍创建学生账号。

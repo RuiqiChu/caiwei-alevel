@@ -1,0 +1,24 @@
+[Unit]
+Description=Caiwei classroom accounts and written physics practice
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=caiwei-account
+Group=caiwei-account
+EnvironmentFile=/etc/caiwei-account/environment
+StateDirectory=caiwei-account
+StateDirectoryMode=0700
+UMask=0077
+ExecStart=/usr/bin/python3 -B /opt/caiwei-app/current/services/account_production.py --site /var/lib/caiwei-site/current --workspace /opt/caiwei-app/current --database /var/lib/caiwei-account/accounts.sqlite
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+MemoryMax=768M
+
+[Install]
+WantedBy=multi-user.target

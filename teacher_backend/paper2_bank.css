@@ -7,11 +7,18 @@
 .p2-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .55rem; margin: 1rem 0; }
 .p2-list button { text-align: left; padding: .7rem .8rem; border: 1px solid #bacbbd; border-radius: .5rem; background: #f9fcf9; color: #203a32; font: inherit; cursor: pointer; }
 .p2-list button:hover, .p2-rating button[aria-pressed="true"] { background: #deeae1; }
-.p2-paper { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem; }
-.p2-paper > * { min-width: 0; }
 .p2-figures img, .p2-solution img { display: block; width: 100%; height: auto; margin: .7rem 0 1rem; border: 1px solid #c1cec3; border-radius: .35rem; background: #fff; }
-.p2-canvas { width: 100%; height: auto; display: block; border: 1px solid #9cae9f; border-radius: .35rem; background: #fff; touch-action: none; cursor: crosshair; }
-.p2-pad { padding: .7rem 0; }
+.p2-worksheet { max-width: 880px; margin: 0 auto 1.25rem; }
+.p2-paper-tools { position: sticky; z-index: 3; top: var(--p2-tools-top, 0px); padding: .5rem 0; background: #fafaf7; }
+.p2-paper-tools button[aria-pressed="true"] { border-color: #3c6551; background: #deeae1; }
+.p2-paper-viewport { overflow-x: auto; }
+.p2-paper-pages { width: 100%; }
+.p2-paper-label { padding: .45rem .25rem; }
+.p2-paper-label button { min-height: 40px; }
+.p2-paper-sheet { position: relative; outline: 1px solid #c1cec3; outline-offset: -1px; margin-bottom: .75rem; background: #fff; }
+.p2-paper-sheet img { display: block; width: 100%; height: auto; user-select: none; }
+.p2-paper-sheet canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
+.p2-paper-pages[data-tool="browse"] canvas { pointer-events: none; }
 .p2-notes textarea { display: block; width: 100%; box-sizing: border-box; margin: .5rem 0; }
 .p2-compose-dialog { max-width: min(40rem, 90vw); width: 100%; max-height: 85vh; border: 1px solid #a4b9aa; border-radius: .85rem; background: #f9fcf9; color: #233c34; }
 .p2-compose-dialog::backdrop { background: rgb(20 35 29 / .48); }
@@ -19,4 +26,3 @@
 .p2-quota input { width: 5rem; }
 .p2-solution { margin-top: 1rem; }
 .p2-caption, .p2-feedback { overflow-wrap: anywhere; white-space: pre-wrap; }
-@media (max-width: 780px) { .p2-paper { grid-template-columns: minmax(0, 1fr); } }
