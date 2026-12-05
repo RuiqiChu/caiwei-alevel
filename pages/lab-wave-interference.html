@@ -14,6 +14,8 @@
 <style>
   .classroom-experiment-nav { background: #fafaf7; border-bottom: 1px solid #e0e4df; padding: 0 clamp(14px, 3vw, 42px); }
   .classroom-experiment-nav a { color: #184b43; display: inline-flex; align-items: center; min-height: 44px; font-size: 13px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+  .classroom-icp { margin: 0; padding: 16px 12px; text-align: center; font-size: 14px; }
+  .classroom-icp a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 </style>
 </head>
 <body>
@@ -210,4 +212,5 @@ window.addEventListener('resize',()=>{cached={};drawAll()});
 let lastLabelUpdate=0;function animate(stamp){if(!last)last=stamp;let dt=Math.min((stamp-last)/1000,.08);last=stamp;if(playing){t+=dt*speed*.4;drawAll();if(single!==null&&stamp-lastLabelUpdate>100){$('timeInfo').textContent=`第 ${emission} 组波峰 · 发出后 ${(t-single).toFixed(2)} T`;lastLabelUpdate=stamp}}requestAnimationFrame(animate)}
 document.body.classList.remove('classroom');$('viewWave').textContent='切换分行';$('classroom').textContent='⛶ 课堂模式';setMode('wave');playingUI();requestAnimationFrame(animate);
 </script>
+  <p class="classroom-icp"><a href="https://beian.miit.gov.cn/">苏ICP备2026097863号-1</a></p>
 </body></html>

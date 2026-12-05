@@ -22,6 +22,8 @@
  .toolstrip{height:auto;min-height:110px}.toolstrip button[hidden]{display:none}#capTargets{display:flex;gap:8px;flex-wrap:wrap}</style><style>
   .classroom-experiment-nav { background: #fafaf7; border-bottom: 1px solid #e0e4df; padding: 0 clamp(14px, 3vw, 42px); }
   .classroom-experiment-nav a { color: #184b43; display: inline-flex; align-items: center; min-height: 44px; font-size: 13px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+  .classroom-icp { margin: 0; padding: 16px 12px; text-align: center; font-size: 14px; }
+  .classroom-icp a { color: inherit; text-decoration: underline; text-underline-offset: 3px; }
 </style>
 </head>
 <body>
@@ -310,4 +312,5 @@ $('heightScale').oninput=ev=>heightScale=Number(ev.target.value);
 try{const saved=localStorage.getItem('potential-lab-v2')||localStorage.getItem('potential-lab-v1');state=saved?validateState(JSON.parse(saved)):preset('series')}catch{state=preset('series')}
 if(state.edges.some(e=>e.role==='charge'))sim.mode='transient';resetSimulation(false);selected=state.edges.find(e=>e.type==='battery')?{edge:state.edges.find(e=>e.type==='battery').id}:null;update();if(sim.mode==='transient'){recordPoint();renderCapacitor()}showRightView('terrain');resize();requestAnimationFrame(frame);
 
-</script></body></html>
+</script>  <p class="classroom-icp"><a href="https://beian.miit.gov.cn/">苏ICP备2026097863号-1</a></p>
+</body></html>
