@@ -32,15 +32,25 @@ class BankSpec:
     label: str
     subject_code: str
     id_pattern: re.Pattern
+    review_api: str = ''
+    introduction: str = ''
 
 
 PAPER2 = BankSpec('9702-as-paper2', '9702_p2', API, IMAGE, '/pages/physics-as-paper-2.html',
                   'Cambridge AS Physics 9702 Paper 2', 'AS Physics Paper 2', '9702', QUESTION_ID)
 PAPER4 = BankSpec('0625-paper4', '0625_p4', '/api/paper4/', '/paper4/bank-image/',
                   '/pages/physics-igcse-paper-4.html', 'Cambridge IGCSE Physics 0625 Paper 4',
-                  'IGCSE Physics Paper 4', '0625', re.compile(r'0625-20\d{2}-(?:FM|MJ|ON)-4[1-3]-Q\d{2}'))
-REVIEW_API = '/api/account/paper4-review/'
-REVIEW_IMAGE = REVIEW_API + 'image/'
+                  'IGCSE Physics Paper 4', '0625', re.compile(r'0625-20\d{2}-(?:FM|MJ|ON)-4[1-3]-Q\d{2}'),
+                  '/api/account/paper4-review/')
+MATHS_ID = re.compile(r'9709-20\d{2}-(?:FM|MJ|ON)-1[1235]-Q\d{2}')
+MATHS = (
+    BankSpec('9709-paper1', '9709_p1', '/api/maths-p1/', '/maths/p1/image/', '/pages/maths-as-paper-1.html',
+             'Cambridge Mathematics 9709 Pure Mathematics 1', 'Pure Mathematics 1', '9709', MATHS_ID,
+             '/api/account/maths-p1-review/'),
+    BankSpec('9709-paper3', '9709_p3', '/api/maths-p3/', '/maths/p3/image/', '/pages/maths-as-paper-3.html',
+             'Cambridge Mathematics 9709 Pure Mathematics 3', 'Pure Mathematics 3', '9709', MATHS_ID,
+             '/api/account/maths-p3-review/', '本题库收录现行 Topic 3.7 Vectors 的旧卷练习。题目出处保留原 Paper 1。'),
+)
 
 
 class Paper2Bank:
@@ -86,7 +96,7 @@ class Paper2Bank:
         return question
 
     def image(self, path, *, review=False):
-        prefix = REVIEW_IMAGE if review else self.spec.image
+        prefix = self.spec.review_api + 'image/' if review else self.spec.image
         fields = path.removeprefix(prefix).split('/')
         if len(fields) != 2 or not self.spec.id_pattern.fullmatch(fields[0]) or not IMAGE_FILE.fullmatch(fields[1]):
             return None
@@ -113,7 +123,7 @@ class Paper2Bank:
         question = json.loads(rows[0][0])
         for role in ('qp', 'ms'):
             question[role + '_images'] = [
-                f'{REVIEW_IMAGE}{qid}/{role}-{page}.png' for page in question[role + '_pages']
+                f'{self.spec.review_api}image/{qid}/{role}-{page}.png' for page in question[role + '_pages']
             ]
         return question
 
@@ -140,6 +150,8 @@ def bank_response(handler, path, query, bank=None):
     if question and path == api + 'question':
         keys = ('id','year','season','component','number','marks','qp_file','qp_pages','qp_images','gradable')
         payload = {key: question[key] for key in keys}
+        if question.get('answer_space'):
+            payload['answer_space'] = True
         pad_sources = question['parts'] if question['gradable'] else question.get('answer_parts', question['parts'])
         payload['parts'] = [{'label': part['label'] or f'#{i + 1}', 'marks': part['marks']}
                             for i, part in enumerate(pad_sources)]
@@ -152,16 +164,16 @@ def bank_response(handler, path, query, bank=None):
     return handler.reply(404, {'error': '找不到这份题目资料。'})
 
 
-def review_response(handler, path, query, bank):
+def review_response(handler, path, query, spec, bank):
     handler.require_role('teacher')
     if bank is not None:
-        if path == REVIEW_API + 'catalogue':
+        if path == spec.review_api + 'catalogue':
             return handler.reply(200, bank.review_catalogue())
-        if path == REVIEW_API + 'question':
+        if path == spec.review_api + 'question':
             question = bank.review_question(parse_qs(query).get('id', [''])[0])
             if question is not None:
                 return handler.reply(200, question)
-        if path.startswith(REVIEW_IMAGE):
+        if path.startswith(spec.review_api + 'image/'):
             image = bank.image(path, review=True)
             if image is not None:
                 return handler.send_body(200, 'image/png', image)
@@ -190,6 +202,10 @@ def grade_request(handler, query, *, bank=None, before=None, after=None):
             before()
         pilot = handler.server.paper2 if question['id'] == SEED else None
         if on_paper:
+            if bank.spec in MATHS:
+                question['maths_ms_images'] = [
+                    (page, bank.image(url)) for page, url in zip(question.get('ms_image_pages', ()), question['ms_images'])
+                ]
             evaluation = grade_on_paper(question, sheets, pilot)
         elif pilot:
             if len(sheets) != 1 or sheets[0][0] != list(range(4)):
@@ -306,6 +322,8 @@ def grade_on_paper(question, sheets, pilot):
         'true only when you see additional blue answer ink that you cannot match to any listed part. Printed marks, '
         'missing pages and empty answer areas do not count as unassigned ink.'
     )
+    if question.get('answer_space'):
+        instructions += ' Use handwritten part labels to assign blue ink in the blank space below the printed question.'
     with grading_model() as key:
         result = handwriting.request_model(key, instructions,
             [{'type': 'text', 'text': json.dumps({'parts_in_order': parts}, ensure_ascii=False)}, *visual_content], 1900)
@@ -345,13 +363,31 @@ def score_transcripts(key, question, transcripts, *, visual_content=()):
             'requested index return one object with index (integer), score (integer), needs_review (boolean) '
             'and feedback (a short specific Simplified Chinese explanation). Return JSON with key parts.'
         )
+        maths_content = []
+        if 'maths_ms_images' in question:
+            instructions += (
+                ' In mathematics, read formulas and diagram conventions from the attached official mark-scheme images. '
+                'Use only rows for the requested question number. Apply one consistent official scoring route per part '
+                'and observe any explicitly shared marks, prerequisites and follow-through conditions. When the official '
+                'row image is unavailable and text leaves an equation or scoring condition ambiguous, set needs_review to true.'
+            )
+            for page, image in question['maths_ms_images']:
+                if image:
+                    maths_content.extend((
+                        {'type': 'text', 'text': f'Official mark-scheme page {page}, question {question["number"]} only.'},
+                        {'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,' + b64encode(image).decode('ascii'),
+                                                          'detail': 'high'}},
+                    ))
         content = json.dumps({'question': question['text'], 'parts': rubric, 'requested_indices': pending,
                               'official_marking_rules': question.get('marking_rules', ())}, ensure_ascii=False)
         if visual_content and any(VISUAL_ANSWER.search(question['parts'][index]['prompt']) for index in pending):
             instructions += (' For a drawn answer, inspect the blue student ink on the attached original graph '
                              'or diagram before applying the rubric. Printed black lines are only the original '
                              'question. If the blue marks cannot be interpreted confidently, request review.')
-            content = [{'type': 'text', 'text': content}, *visual_content]
+        else:
+            visual_content = ()
+        if visual_content or maths_content:
+            content = [{'type': 'text', 'text': content}, *visual_content, *maths_content]
         response = handwriting.request_model(key, instructions, content, 2400)
         records = response.get('parts') if isinstance(response, dict) else None
         if not isinstance(records, list) or len(records) != len(pending):

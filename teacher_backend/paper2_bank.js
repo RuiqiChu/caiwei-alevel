@@ -12,6 +12,7 @@
   const pageSize = 18;
   const bankRoot = $('paper2-bank');
   const api = bankRoot.dataset.paperApi || '/api/paper2/';
+  const reviewApi = bankRoot.dataset.reviewApi;
   const subjectCode = bankRoot.dataset.subjectCode || '9702';
   const syncEnabled = bankRoot.hasAttribute('data-account-progress');
   const prefix = 'caiwei-physics:practice:';
@@ -216,7 +217,7 @@
       const version = ++navigation;
       content.replaceChildren(element('p', '正在读取待复核资料…', {role: 'status'}));
       try {
-        const result = await request('/api/account/paper4-review/' + path, {cache: 'no-store'});
+        const result = await request(reviewApi + path, {cache: 'no-store'});
         if (panel.open && version === navigation) render(result);
       } catch (error) {
         if (panel.open && version === navigation) content.replaceChildren(element('p', error.message, {role: 'status'}));
@@ -346,9 +347,12 @@
         }, 'text-button'));
       pages.append(pageHeading, frame);
       frame.append(image, canvas);
+      if (question.answer_space) {
+        frame.append(element('div', '', {class: 'p2-paper-answer-space', 'aria-hidden': 'true'}));
+      }
       function initialize() {
         canvas.width = image.naturalWidth;
-        canvas.height = image.naturalHeight;
+        canvas.height = image.naturalHeight + (question.answer_space ? Math.round(image.naturalWidth / 2) : 0);
         board.ready = canvas.width > 0 && canvas.height > 0;
         repaint(page);
       }
@@ -586,7 +590,7 @@
   }
 
   async function start() {
-    if (api === '/api/paper4/') {
+    if (reviewApi) {
       void session.then(({account}) => { if (account?.role === 'teacher') mountTeacherReview(); });
     }
     const payload = await request(api + 'catalogue');

@@ -65,7 +65,12 @@ function bindTeacherRankings(){
       const row=document.createElement('tr');
       const link=document.createElement('a');
       link.textContent=item.questionId;
-      const writtenPage={'9702-as-paper2':'/pages/physics-as-paper-2.html','0625-paper4':'/pages/physics-igcse-paper-4.html'}[item.bank];
+      const writtenPage={
+        '9702-as-paper2':'/pages/physics-as-paper-2.html',
+        '0625-paper4':'/pages/physics-igcse-paper-4.html',
+        '9709-paper1':'/pages/maths-as-paper-1.html',
+        '9709-paper3':'/pages/maths-as-paper-3.html',
+      }[item.bank];
       link.href=writtenPage
         ? writtenPage+'?'+new URLSearchParams({question:item.questionId})
         : '/?'+new URLSearchParams({bank:item.bank,question:item.questionId});

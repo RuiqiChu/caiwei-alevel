@@ -91,8 +91,9 @@ class ProductionStore(preview.AccountStore):
                     ON CONFLICT(day, scope) DO UPDATE SET count=count+1''', (day, scope))
 
 
-def production_assets(site, pilot, workspace, bank, paper4=None):
-    assets = preview.preview_assets(site, pilot, workspace, bank, paper4=paper4, standalone_account_ui=True)
+def production_assets(site, pilot, workspace, bank, paper4=None, *, maths=()):
+    assets = preview.preview_assets(site, pilot, workspace, bank, paper4=paper4, maths=maths,
+                                    standalone_account_ui=True)
     mime, javascript = assets['/app.js']
     script = javascript.decode('utf-8')
     daily = (preview.HERE / 'account_daily.js').read_text(encoding='utf-8')
@@ -123,11 +124,11 @@ def production_assets(site, pilot, workspace, bank, paper4=None):
             continue
         if path not in assets:
             assets[path] = ('text/html; charset=utf-8', page.read_bytes())
-    add_account_ui(assets)
+    add_account_ui(assets, maths=[bank.spec for bank in maths if bank.spec.page in assets])
     return assets
 
 
-def add_account_ui(assets):
+def add_account_ui(assets, maths=()):
     nav = (preview.HERE / 'account_nav.html').read_text(encoding='utf-8').replace(
         'id="classroom-account"', 'id="classroom-account" data-account-shell')
     dialogs = (preview.HERE / 'account_preview.html').read_text(encoding='utf-8')
@@ -143,6 +144,9 @@ def add_account_ui(assets):
         dialogs = dialogs.replace('<option value="0625">0625 IGCSE 物理</option>',
                                   '<option value="0625">0625 IGCSE 物理 Paper 2</option>\n'
                                   '            <option value="0625-paper4">0625 IGCSE 物理 Paper 4</option>', 1)
+    for spec in maths:
+        dialogs = dialogs.replace('</select>',
+                                  f'  <option value="{spec.bank_id}">9709 数学 · {spec.label}</option>\n          </select>', 1)
     for extension, mime in (('js', 'text/javascript'), ('css', 'text/css')):
         assets['/account-ui.' + extension] = (mime + '; charset=utf-8',
                                              (preview.HERE / ('account_ui.' + extension)).read_bytes())
@@ -190,9 +194,10 @@ class ProductionServer(ThreadingHTTPServer):
         self.paper2 = paper2_preview.load_question(workspace)
         self.paper2_bank = paper2_bank.open_bank(workspace)
         self.paper4_bank = paper2_bank.open_bank(workspace, paper2_bank.PAPER4)
+        self.maths_banks = tuple(bank for spec in paper2_bank.MATHS if (bank := paper2_bank.open_bank(workspace, spec)))
         if not self.paper2 or not self.paper2_bank:
             raise ValueError('The Paper 2 bank and original pilot are required')
-        self.written_banks = tuple(bank for bank in (self.paper2_bank, self.paper4_bank) if bank is not None)
+        self.written_banks = (self.paper2_bank,) + ((self.paper4_bank,) if self.paper4_bank else ()) + self.maths_banks
         self.written_ids = {
             bank.spec.bank_id: {row[0] for row in bank.query('SELECT question_id FROM bank_questions')}
             for bank in self.written_banks
@@ -205,7 +210,8 @@ class ProductionServer(ThreadingHTTPServer):
             if site == self.site:
                 return
             answer_key = preview.load_answer_key(None, site)
-            assets = production_assets(site, self.paper2, self.workspace, self.paper2_bank, self.paper4_bank)
+            assets = production_assets(site, self.paper2, self.workspace, self.paper2_bank, self.paper4_bank,
+                                       maths=self.maths_banks)
             question_banks = {qid: bank for bank, questions in answer_key.items() for qid in questions}
             self.answer_key = answer_key
             self.question_banks = {**question_banks, **{qid: key for key, ids in self.written_ids.items() for qid in ids}}
@@ -288,6 +294,8 @@ class ProductionHandler(preview.PreviewHandler):
             return self.reply(200, {'ready': bool(self.server.site), 'release': self.server.site.name,
                                     'paper2': bool(self.server.written_ids[paper2_bank.PAPER2.bank_id]),
                                     'paper4': bool(self.server.written_ids.get(paper2_bank.PAPER4.bank_id)),
+                                    'mathsPaper1': bool(self.server.written_ids.get('9709-paper1')),
+                                    'mathsPaper3': bool(self.server.written_ids.get('9709-paper3')),
                                     'grading': bool(handwriting.configured_key())})
         for bank in self.server.written_banks:
             if request.path == bank.spec.api + 'progress':

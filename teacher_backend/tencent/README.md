@@ -2,6 +2,8 @@
 
 IGCSE Physics Paper 4 复用同一问答题服务。使用 `python -B data/working/pages_prototype/services/import_physics_paper4.py` 读取已核对的 0625 交接包，在 `data/working/pilots/0625_p4/` 生成 SQLite 和配套原卷页图。部署时把该目录中的 `bank.sqlite`、`bank_captures/` 和 `review_captures/` 一同交给服务器私有发布目录。入口为 `/pages/physics-igcse-paper-4.html`。教师登录后可在「待复核题目」中对照原因、原卷和评分标准。待复核列表、详情及图片均由服务端检查教师角色。正式练习的评分标准若与待复核题共页，向学生显示当前题的官方评分条目。
 
+9709 Mathematics 使用 `python -B data/working/pages_prototype/services/import_maths_9709.py` 导入，构建环境需要 Pillow。私有部署包需要包含 `data/working/pilots/9709_p1/`、`data/working/pilots/9709_p3/` 中各自的 `bank.sqlite`、`bank_captures/` 和 `review_captures/`，并先同步带有数学入口的静态发布。Paper 1 和 Paper 3 的加载状态分别为 `mathsPaper1` 和 `mathsPaper3`。Paper 3 中旧卷向量题保留原 Paper 1 出处，Paper 4 和 Paper 5 目前是静态筹备入口。
+
 腾讯云上的 Caddy 继续读取 `/var/lib/caiwei-site/current`，并将首页、账号接口和 Paper 2 的相关路径转给仅监听回环地址的 `caiwei-account.service`。静态站同步切换发布目录后，账号服务会读取同一版本的界面与选择题答案键。`/api/account/health` 返回已加载的静态提交和 Paper 2、批改服务状态。
 
 部署包根目录包含 `services/` 以及 `data/working/pilots/9702_p2/` 下的 `pilot.sqlite`、`bank.sqlite`、所需试点图片和 `bank_captures/`。上传到服务器私有目录，校验 SHA-256，在服务器把包中的 `services/tencent/install.sh` 提取出来，再以管理员运行。

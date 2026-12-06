@@ -308,21 +308,22 @@ def validate_sync(payload, answer_key):
     return bank, cursor, rows
 
 
-def add_paper4_page(assets, site, *, sync_progress):
-    spec = paper2_bank.PAPER4
+def add_written_page(assets, site, spec, *, sync_progress):
     page_path = site / spec.page.lstrip('/')
     if not page_path.is_file():
         return
     page = page_path.read_text('utf-8')
-    marker = re.compile(r'<p class="subject-availability" id="physics-igcse-paper-4-availability">[^\n]*?</p>')
+    marker = re.compile(rf'<p class="subject-availability" id="{page_path.stem}-availability">[^\n]*?</p>')
     if len(marker.findall(page)) != 1:
-        raise ValueError('The published site lacks the Paper 4 practice placeholder.')
+        raise ValueError(f'The published site lacks the practice placeholder for {spec.label}.')
     template = (HERE / 'paper2_bank.html').read_text('utf-8')
     controls = ' data-account-progress' if sync_progress else ''
     template = template.replace('id="paper2-bank"', f'id="paper2-bank"{controls} data-paper-api="{spec.api}" '
-                                f'data-subject-code="{spec.subject_code}"', 1)
+                                f'data-subject-code="{spec.subject_code}" data-review-api="{spec.review_api}"', 1)
     template = template.replace(paper2_bank.PAPER2.label, spec.label)
     template = '\n'.join(line for line in template.splitlines() if 'physics-as-paper-2-pilot.html' not in line)
+    if spec.introduction:
+        template = f'<p class="subject-availability">{spec.introduction}</p>\n' + template
     page = marker.sub(lambda _: template, page, count=1)
     page = page.replace('</head>', '  <link rel="stylesheet" href="/paper2-bank.css">\n'
                         '  <script src="/paper2-bank.js" defer></script>\n</head>', 1)
@@ -331,7 +332,7 @@ def add_paper4_page(assets, site, *, sync_progress):
     assets['/paper2-bank.js'] = 'text/javascript; charset=utf-8', (HERE / 'paper2_bank.js').read_bytes()
 
 
-def preview_assets(site, paper2=None, paper2_workspace=None, bank=None, *, paper4=None, standalone_account_ui=False):
+def preview_assets(site, paper2=None, paper2_workspace=None, bank=None, *, paper4=None, maths=(), standalone_account_ui=False):
     def replace_once(source, before, after):
         if source.count(before) != 1:
             raise ValueError(f'The account preview template differs from the release: {before}')
@@ -400,8 +401,9 @@ def preview_assets(site, paper2=None, paper2_workspace=None, bank=None, *, paper
                 assets[paper2_preview.PAGE_URL] = ('text/html; charset=utf-8', page.encode('utf-8'))
                 assets['/paper2-bank.css'] = ('text/css; charset=utf-8', (HERE / 'paper2_bank.css').read_bytes())
                 assets['/paper2-bank.js'] = ('text/javascript; charset=utf-8', (HERE / 'paper2_bank.js').read_bytes())
-    if paper4:
-        add_paper4_page(assets, site, sync_progress=standalone_account_ui)
+    for written in (paper4, *maths):
+        if written:
+            add_written_page(assets, site, written.spec, sync_progress=standalone_account_ui)
     if not standalone_account_ui:
         html = replace_once(html, '<main>', '<main>\n' + controls)
     html = replace_once(html, '</head>', '  <link rel="stylesheet" href="/teacher-preview.css">\n</head>')
@@ -496,17 +498,24 @@ class PreviewHandler(SimpleHTTPRequestHandler):
                 raise RequestError(400, '无效的难度评分。')
         return self.reply(200, self.server.store.rating(account['id'], self.server.question_banks[question], question, score))
 
+    def written_banks(self):
+        banks = getattr(self.server, 'written_banks', None)
+        if banks is not None:
+            return banks
+        return tuple(bank for name in ('paper2_bank', 'paper4_bank') if (bank := getattr(self.server, name, None)))
+
     def do_GET(self):
         if not self.local_host():
             return self.reply(403, {'error': '请使用本机预览地址。'})
         request = urlsplit(self.path)
         path = request.path
         try:
-            paper4 = getattr(self.server, 'paper4_bank', None)
-            if path.startswith(paper2_bank.REVIEW_API):
-                return paper2_bank.review_response(self, path, request.query, paper4)
-            if paper4 and path.startswith((paper4.spec.api, paper4.spec.image)):
-                return paper2_bank.bank_response(self, path, request.query, paper4)
+            written = {bank.spec: bank for bank in self.written_banks()}
+            for spec in (paper2_bank.PAPER4, *paper2_bank.MATHS):
+                if path.startswith(spec.review_api):
+                    return paper2_bank.review_response(self, path, request.query, spec, written.get(spec))
+                if spec in written and path.startswith((spec.api, spec.image)):
+                    return paper2_bank.bank_response(self, path, request.query, written[spec])
             if path.startswith((paper2_bank.API, paper2_bank.IMAGE)):
                 return paper2_bank.bank_response(self, path, request.query)
             if path == API + 'session':
@@ -522,7 +531,7 @@ class PreviewHandler(SimpleHTTPRequestHandler):
             if path == API + 'teacher-rankings':
                 self.require_role('teacher')
                 banks = parse_qs(urlsplit(self.path).query).get('bank', ['all'])
-                written_ids = {bank.spec.bank_id for bank in (self.server.paper2_bank, paper4) if bank}
+                written_ids = {spec.bank_id for spec in written}
                 known_bank = banks and (banks[0] in self.server.answer_key or banks[0] in written_ids)
                 if len(banks) != 1 or (banks[0] != 'all' and not known_bank):
                     raise RequestError(400, '无效的题库。')
@@ -592,9 +601,9 @@ class PreviewHandler(SimpleHTTPRequestHandler):
             return self.grade_handwriting(request.query)
         if path == paper2_bank.API + 'grade':
             return paper2_bank.grade_request(self, request.query)
-        paper4 = getattr(self.server, 'paper4_bank', None)
-        if paper4 and path == paper4.spec.api + 'grade':
-            return paper2_bank.grade_request(self, request.query, bank=paper4)
+        for bank in self.written_banks():
+            if path == bank.spec.api + 'grade' and bank.spec != paper2_bank.PAPER2:
+                return paper2_bank.grade_request(self, request.query, bank=bank)
         store = self.server.store
         try:
             payload = self.body_json()
@@ -663,7 +672,8 @@ def main():
         parser.error('The selected workspace does not contain a built Paper 2 pilot')
     bank = None if args.paper2_pilot_only else paper2_bank.open_bank(paper2_workspace)
     paper4 = paper2_bank.open_bank(paper2_workspace, paper2_bank.PAPER4)
-    assets = preview_assets(site, paper2, paper2_workspace, bank, paper4=paper4)
+    maths = tuple(item for spec in paper2_bank.MATHS if (item := paper2_bank.open_bank(paper2_workspace, spec)))
+    assets = preview_assets(site, paper2, paper2_workspace, bank, paper4=paper4, maths=maths)
     with ThreadingHTTPServer(('127.0.0.1', args.port), PreviewHandler) as server:
         server.store = store
         server.site = site
@@ -671,12 +681,12 @@ def main():
         server.paper2 = paper2
         server.paper2_bank = bank
         server.paper4_bank = paper4
+        server.written_banks = tuple(item for item in (bank, paper4, *maths) if item)
         server.answer_key = answer_key
         server.question_banks = {qid: bank for bank, questions in answer_key.items() for qid in questions}
-        for written in (bank, paper4):
-            if written:
-                server.question_banks.update({row[0]: written.spec.bank_id
-                                              for row in written.query('SELECT question_id FROM bank_questions')})
+        for written in server.written_banks:
+            server.question_banks.update({row[0]: written.spec.bank_id
+                                          for row in written.query('SELECT question_id FROM bank_questions')})
         server.auth_attempts = deque()
         server.auth_lock = Lock()
         print(f'Listening at http://127.0.0.1:{server.server_port}/', flush=True)

@@ -21,6 +21,14 @@ tar -xzf "$bundle" -C "$target" --no-same-owner --no-same-permissions
 chmod -R a+rX "$target"
 paper4=0
 if [[ -f "$target/data/working/pilots/0625_p4/bank.sqlite" ]]; then paper4=1; fi
+maths=0
+if [[ -f "$target/data/working/pilots/9709_p1/bank.sqlite" || -f "$target/data/working/pilots/9709_p3/bank.sqlite" ]]; then
+    maths=1
+    for paper in 1 3; do
+        test -f "$target/data/working/pilots/9709_p$paper/bank.sqlite"
+        test -f "$site/pages/maths-as-paper-$paper.html"
+    done
+fi
 id caiwei-account >/dev/null 2>&1 || useradd --system --user-group --home-dir /var/lib/caiwei-account --shell /usr/sbin/nologin caiwei-account
 install -d -m 0700 -o caiwei-account -g caiwei-account /var/lib/caiwei-account
 runuser -u caiwei-account -- python3 -B "$target/services/account_production.py" --check --site "$site" --workspace "$target" --database /var/lib/caiwei-account/accounts.sqlite
@@ -74,7 +82,7 @@ mv -Tf "$base/.next" "$base/current"
 systemctl daemon-reload
 systemctl restart caiwei-account.service
 verify_health() {
-    python3 -c 'import json,sys; h=json.load(sys.stdin); assert h["ready"] and h["paper2"] and h["grading"] and (sys.argv[1] == "0" or h["paper4"]); print(h)' "$paper4"
+    python3 -c 'import json,sys; h=json.load(sys.stdin); assert h["ready"] and h["paper2"] and h["grading"] and (sys.argv[1] == "0" or h["paper4"]) and (sys.argv[2] == "0" or (h["mathsPaper1"] and h["mathsPaper3"])); print(h)' "$paper4" "$maths"
 }
 curl -fsS --retry 14 --retry-connrefused --retry-delay 1 -H 'Host: caiweialevel.cn' http://127.0.0.1:18991/api/account/health | verify_health
 
