@@ -1,6 +1,6 @@
 # 正式站账号和 Paper 2 部署
 
-IGCSE Physics Paper 4 复用同一问答题服务。使用 `python -B data/working/pages_prototype/services/import_physics_paper4.py` 读取已核对的 0625 交接包，在 `data/working/pilots/0625_p4/` 生成 SQLite 和配套原卷页图。部署时把该目录中的 `bank.sqlite` 和 `bank_captures/` 一同交给服务器私有发布目录。入口为 `/pages/physics-igcse-paper-4.html`，学生只会看到交接包标为 READY 且已核对官方评分标准的题目。
+IGCSE Physics Paper 4 复用同一问答题服务。使用 `python -B data/working/pages_prototype/services/import_physics_paper4.py` 读取已核对的 0625 交接包，在 `data/working/pilots/0625_p4/` 生成 SQLite 和配套原卷页图。部署时把该目录中的 `bank.sqlite`、`bank_captures/` 和 `review_captures/` 一同交给服务器私有发布目录。入口为 `/pages/physics-igcse-paper-4.html`。教师登录后可在「待复核题目」中对照原因、原卷和评分标准。待复核列表、详情及图片均由服务端检查教师角色。正式练习的评分标准若与待复核题共页，向学生显示当前题的官方评分条目。
 
 腾讯云上的 Caddy 继续读取 `/var/lib/caiwei-site/current`，并将首页、账号接口和 Paper 2 的相关路径转给仅监听回环地址的 `caiwei-account.service`。静态站同步切换发布目录后，账号服务会读取同一版本的界面与选择题答案键。`/api/account/health` 返回已加载的静态提交和 Paper 2、批改服务状态。
 

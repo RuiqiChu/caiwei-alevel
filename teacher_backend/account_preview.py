@@ -503,6 +503,8 @@ class PreviewHandler(SimpleHTTPRequestHandler):
         path = request.path
         try:
             paper4 = getattr(self.server, 'paper4_bank', None)
+            if path.startswith(paper2_bank.REVIEW_API):
+                return paper2_bank.review_response(self, path, request.query, paper4)
             if paper4 and path.startswith((paper4.spec.api, paper4.spec.image)):
                 return paper2_bank.bank_response(self, path, request.query, paper4)
             if path.startswith((paper2_bank.API, paper2_bank.IMAGE)):

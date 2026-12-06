@@ -39,6 +39,8 @@ PAPER2 = BankSpec('9702-as-paper2', '9702_p2', API, IMAGE, '/pages/physics-as-pa
 PAPER4 = BankSpec('0625-paper4', '0625_p4', '/api/paper4/', '/paper4/bank-image/',
                   '/pages/physics-igcse-paper-4.html', 'Cambridge IGCSE Physics 0625 Paper 4',
                   'IGCSE Physics Paper 4', '0625', re.compile(r'0625-20\d{2}-(?:FM|MJ|ON)-4[1-3]-Q\d{2}'))
+REVIEW_API = '/api/account/paper4-review/'
+REVIEW_IMAGE = REVIEW_API + 'image/'
 
 
 class Paper2Bank:
@@ -79,17 +81,41 @@ class Paper2Bank:
         question['gradable'] = row['marking_status'] == 'MATCHED'
         question['qualification'] = self.spec.qualification
         for role in ('qp', 'ms'):
-            question[role + '_images'] = [f'{self.spec.image}{qid}/{role}-{page}.png' for page in question[role + '_pages']]
+            pages = question.get(role + '_image_pages', question[role + '_pages'])
+            question[role + '_images'] = [f'{self.spec.image}{qid}/{role}-{page}.png' for page in pages]
         return question
 
-    def image(self, path):
-        fields = path.removeprefix(self.spec.image).split('/')
+    def image(self, path, *, review=False):
+        prefix = REVIEW_IMAGE if review else self.spec.image
+        fields = path.removeprefix(prefix).split('/')
         if len(fields) != 2 or not self.spec.id_pattern.fullmatch(fields[0]) or not IMAGE_FILE.fullmatch(fields[1]):
             return None
-        image = self.root / 'bank_captures' / fields[0] / fields[1]
-        if image.is_file() and image.resolve().is_relative_to(self.root / 'bank_captures'):
+        folder = self.root / ('review_captures' if review else 'bank_captures')
+        image = folder / fields[0] / fields[1]
+        if image.is_file() and image.resolve().is_relative_to(folder):
             return image.read_bytes()
         return None
+
+    def review_catalogue(self):
+        keys = ('id', 'year', 'season', 'component', 'number', 'marks')
+        rows = self.query('''SELECT r.payload_json FROM review_questions r JOIN handoff_questions h USING(question_id)
+                           WHERE h.delivery_status='NEEDS_REVIEW' ORDER BY h.paper_id DESC, h.question_id''')
+        questions = [json.loads(row[0]) for row in rows]
+        return {'questions': [{key: question[key] for key in keys} for question in questions]}
+
+    def review_question(self, qid):
+        if not self.spec.id_pattern.fullmatch(qid):
+            return None
+        rows = self.query('''SELECT r.payload_json FROM review_questions r JOIN handoff_questions h USING(question_id)
+                           WHERE h.delivery_status='NEEDS_REVIEW' AND r.question_id=?''', (qid,))
+        if not rows:
+            return None
+        question = json.loads(rows[0][0])
+        for role in ('qp', 'ms'):
+            question[role + '_images'] = [
+                f'{REVIEW_IMAGE}{qid}/{role}-{page}.png' for page in question[role + '_pages']
+            ]
+        return question
 
 
 def open_bank(workspace, spec=PAPER2):
@@ -120,8 +146,26 @@ def bank_response(handler, path, query, bank=None):
         return handler.reply(200, payload)
     if question and path == api + 'solution':
         keys = ('topics','classification','ms_file','ms_pages','ms_images','issues')
-        return handler.reply(200, {key: question[key] for key in keys})
+        fields = {key: question[key] for key in keys}
+        fields.update({key: question[key] for key in ('ms_image_pages','official_ms_rows') if key in question})
+        return handler.reply(200, fields)
     return handler.reply(404, {'error': '找不到这份题目资料。'})
+
+
+def review_response(handler, path, query, bank):
+    handler.require_role('teacher')
+    if bank is not None:
+        if path == REVIEW_API + 'catalogue':
+            return handler.reply(200, bank.review_catalogue())
+        if path == REVIEW_API + 'question':
+            question = bank.review_question(parse_qs(query).get('id', [''])[0])
+            if question is not None:
+                return handler.reply(200, question)
+        if path.startswith(REVIEW_IMAGE):
+            image = bank.image(path, review=True)
+            if image is not None:
+                return handler.send_body(200, 'image/png', image)
+    return handler.reply(404, {'error': '找不到这份待复核资料。'})
 
 
 def grade_request(handler, query, *, bank=None, before=None, after=None):

@@ -26,3 +26,7 @@
 .p2-quota input { width: 5rem; }
 .p2-solution { margin-top: 1rem; }
 .p2-caption, .p2-feedback { overflow-wrap: anywhere; white-space: pre-wrap; }
+.p2-teacher-review { margin-block: 1rem; }
+.p2-teacher-review > summary { cursor: pointer; font-weight: 600; }
+.p2-teacher-review > div { margin-block: 1rem; }
+.p2-official-row p { white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -205,6 +205,66 @@
     return container;
   }
 
+  function mountTeacherReview() {
+    const panel = element('details', '', {class: 'p2-teacher-review'});
+    const content = element('div');
+    panel.append(element('summary', '待复核题目'), content);
+    bankRoot.prepend(panel);
+    let navigation = 0;
+
+    async function load(path, render) {
+      const version = ++navigation;
+      content.replaceChildren(element('p', '正在读取待复核资料…', {role: 'status'}));
+      try {
+        const result = await request('/api/account/paper4-review/' + path, {cache: 'no-store'});
+        if (panel.open && version === navigation) render(result);
+      } catch (error) {
+        if (panel.open && version === navigation) content.replaceChildren(element('p', error.message, {role: 'status'}));
+      }
+    }
+
+    function catalogue() {
+      return load('catalogue', ({questions}) => {
+        const rows = element('div', '', {class: 'p2-list'});
+        for (const row of questions) rows.append(button(`${title(row)} · ${row.marks} 分`, () => open(row.id)));
+        content.replaceChildren(element('p', `${questions.length} 道待复核题`, {role: 'status'}), rows);
+      });
+    }
+
+    function open(id) {
+      return load('question?' + new URLSearchParams({id}), question => {
+        const issues = element('ul');
+        for (const issue of question.issues) {
+          const item = element('li', issue.reason);
+          if (issue.next_step) item.append(element('p', issue.next_step));
+          issues.append(item);
+        }
+        const heading = element('h3', `${title(question)} · ${question.marks} 分`);
+        content.replaceChildren(button('返回待复核列表', catalogue), heading,
+          element('h4', '复核原因'), issues);
+        if (question.classification_note) content.append(element('p', question.classification_note));
+        if (question.topics.length) {
+          const topics = element('ul');
+          for (const topic of question.topics) topics.append(element('li', `${topic.code} ${topic.title}`, {lang: 'en'}));
+          content.append(element('h4', '待核对考点'), topics);
+        }
+        content.append(element('h4', '原卷'), element('p', question.qp_file, {class: 'p2-caption'}),
+          figures(question.qp_images, question.qp_pages, '原卷'),
+          element('h4', '官方评分标准原页'), element('p', question.ms_file, {class: 'p2-caption'}),
+          figures(question.ms_images, question.ms_pages, '官方评分标准'));
+        heading.scrollIntoView({block: 'nearest'});
+      });
+    }
+
+    panel.addEventListener('toggle', () => {
+      if (panel.open) void catalogue();
+      else { navigation++; content.replaceChildren(); }
+    });
+    window.addEventListener('pageshow', event => {
+      if (event.persisted) { panel.open = false; content.replaceChildren(); }
+    });
+  }
+
   function createWorksheet(question, draft) {
     const section = element('section', '', {class: 'p2-worksheet', 'aria-label': '原卷答题区'});
     const toolbar = element('div', '', {class: 'p2-toolbar p2-paper-tools', 'aria-label': '手写工具'});
@@ -387,7 +447,12 @@
     if (solution.classification === 'NEEDS_REVIEW') topicList.append(element('li', 'Classification pending review', {lang: 'en'}));
     target.append(topicList, element('h3', '官方评分标准'),
       element('p', `${solution.ms_file} · 页 ${solution.ms_pages.join(', ')}`, {class: 'p2-caption'}),
-      figures(solution.ms_images, solution.ms_pages, '官方评分标准'));
+      figures(solution.ms_images, solution.ms_image_pages ?? solution.ms_pages, '官方评分标准'));
+    for (const row of solution.official_ms_rows ?? []) {
+      const part = element('section', '', {class: 'p2-official-row', lang: 'en'});
+      part.append(element('h4', row.label), element('p', row.text));
+      target.append(part);
+    }
   }
 
   function notesAndDifficulty(question) {
@@ -521,6 +586,9 @@
   }
 
   async function start() {
+    if (api === '/api/paper4/') {
+      void session.then(({account}) => { if (account?.role === 'teacher') mountTeacherReview(); });
+    }
     const payload = await request(api + 'catalogue');
     catalogue = payload.questions;
     topics = payload.topics;
@@ -537,7 +605,7 @@
       $('p2-year').append(element('option', String(year), {value: year}));
     }
     for (const [code, name] of topics) $('p2-topic').append(element('option', `${code} ${name}`, {value: code, lang: 'en'}));
-    $('p2-topic').append(element('option', '待复核', {value: 'review'}));
+    if (catalogue.some(row => !row.topic)) $('p2-topic').append(element('option', '待复核', {value: 'review'}));
     for (const id of ['p2-year','p2-topic','p2-collection']) $(id).addEventListener('change', () => {
       paper = null;
       page = 0;
