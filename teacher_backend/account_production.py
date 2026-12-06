@@ -3,6 +3,7 @@
 import argparse
 from collections import deque
 from contextlib import closing
+from functools import partial
 from hashlib import sha256
 from http.server import ThreadingHTTPServer
 from ipaddress import ip_address
@@ -361,7 +362,7 @@ class ProductionHandler(preview.PreviewHandler):
 
     def grade_for_account(self, query, bank):
         try:
-            account = self.require_role('student')
+            account = self.require_role('student', 'teacher')
         except preview.RequestError as error:
             return self.reply(error.status, {'error': str(error)})
         if not handwriting.configured_key():
@@ -369,9 +370,10 @@ class ProductionHandler(preview.PreviewHandler):
         if not self.server.grade_gate.acquire(blocking=False):
             return self.reply(429, {'error': '正在批改另一份答案，请稍后再试。'})
         try:
+            save_result = partial(self.server.store.complete, account['id']) if account['role'] == 'student' else None
             return paper2_bank.grade_request(self, query, bank=bank,
                 before=lambda: self.server.store.reserve_grade(account['id'], self.client_ip()),
-                after=lambda qid, result: self.server.store.complete(account['id'], qid, result))
+                after=save_result)
         except sqlite3.Error:
             logging.exception('Written practice grading write failed')
             return self.reply(503, {'error': '批改结果暂时无法保存。'})

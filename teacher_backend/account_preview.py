@@ -477,11 +477,11 @@ class PreviewHandler(SimpleHTTPRequestHandler):
             attempts.append(now)
             return True
 
-    def require_role(self, role):
+    def require_role(self, *roles):
         account = self.server.store.session(self.current_token())
         if not account:
             raise RequestError(401, '请先登录试用账号。')
-        if account['role'] != role:
+        if account['role'] not in roles:
             raise RequestError(403, '此账号没有访问权限。')
         return account
 

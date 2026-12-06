@@ -26,7 +26,7 @@
   const seen = new Set();
   const drafts = new Map();
   const completed = new Set();
-  let student = false;
+  let accountRole;
   const session = fetch('/api/account/session').then(response => response.json()).catch(() => ({}));
 
   function element(tag, text, attributes = {}) {
@@ -83,7 +83,7 @@
     const pages = Math.max(1, Math.ceil(rows.length / pageSize));
     page = Math.min(page, pages - 1);
     status.textContent = paper ? `随机试卷 · ${rows.length} 道大题 · ${rows.reduce((n, row) => n + row.marks, 0)} 分`
-      : `${rows.length} 道大题${student && syncEnabled ? ` · 已完成 ${rows.filter(row => completed.has(row.id)).length} 道` : ''}`;
+      : `${rows.length} 道大题${accountRole === 'student' ? ` · 已完成 ${rows.filter(row => completed.has(row.id)).length} 道` : ''}`;
     $('p2-page').textContent = `${page + 1} / ${pages}`;
     $('p2-previous').disabled = page === 0;
     $('p2-next').disabled = page + 1 === pages;
@@ -527,6 +527,8 @@
       if (index + 1 < paper.length) navigation.append(button('试卷下一题', () => openQuestion(paper[index + 1])));
     }
     const worksheet = createWorksheet(question, draft);
+    const syncProgress = accountRole === 'student';
+    const canGrade = !syncEnabled || syncProgress || accountRole === 'teacher';
     const answer = element('section');
     if (!question.gradable) answer.append(element('p', '分值或评分细则待复核。完成后可对照官方评分标准。'));
     const actions = element('div', '', {class: 'p2-toolbar'});
@@ -535,17 +537,17 @@
     const reveal = button('完成作答，查看评分标准', async () => {
       try {
         await showSolution(question, solution, draft);
-        if (syncEnabled && student && worksheet.markedBoards().length && !completed.has(question.id)) {
+        if (syncProgress && worksheet.markedBoards().length && !completed.has(question.id)) {
           await request(`${api}complete?id=${question.id}`, {method: 'POST'});
           completed.add(question.id);
           message.textContent = '作答进度已同步。';
         }
       } catch (error) { message.textContent = error.message; }
     });
-    if (question.gradable && syncEnabled && !student) {
+    if (question.gradable && !canGrade) {
       actions.append(element('a', '登录后使用 AI 批改', {href: '/?account=login', class: 'secondary-button'}));
     }
-    if (question.gradable && (!syncEnabled || student)) {
+    if (question.gradable && canGrade) {
       const grade = button('AI 批改', async () => {
         const marked = worksheet.markedBoards();
         if (!marked.length) { message.textContent = '请先在原卷上作答。'; return; }
@@ -553,21 +555,24 @@
         message.textContent = '正在识别手写答案并按评分标准批改…';
         try {
           draft.result = await worksheet.submission(marked);
-          if (syncEnabled) completed.add(question.id);
+          if (syncProgress) completed.add(question.id);
           await showSolution(question, solution, draft);
           message.textContent = '';
         } catch (error) { message.textContent = error.message; }
         finally { grade.disabled = false; }
       }, 'primary-button');
       actions.append(grade);
-      if (syncEnabled) answer.append(element('p', 'AI 批改会将写过的原卷页面和笔迹发送给硅基流动。课堂账号同步得分与评语。'));
+      if (syncEnabled) {
+        const resultNote = syncProgress ? '课堂账号同步得分与评语。' : '教师试批结果显示在当前页面。';
+        answer.append(element('p', 'AI 批改会将写过的原卷页面和笔迹发送给硅基流动。' + resultNote));
+      }
     }
     actions.append(reveal);
     answer.append(actions, message, solution);
     viewer.replaceChildren(navigation, element('h2', `${title(question)} · ${question.marks} 分`),
       element('p', question.qp_file, {class: 'p2-caption'}), worksheet.section, answer, notesAndDifficulty(question));
     if (draft.solution) showSolution(question, solution, draft);
-    else if (syncEnabled && student && completed.has(question.id)) {
+    else if (syncProgress && completed.has(question.id)) {
       request(`${api}progress?id=${question.id}`).then(saved => {
         draft.result = saved.result;
         return showSolution(question, solution, draft);
@@ -602,8 +607,8 @@
     catalogue = payload.questions;
     topics = payload.topics;
     if (syncEnabled) {
-      student = (await session).account?.role === 'student';
-      if (student) {
+      accountRole = (await session).account?.role;
+      if (accountRole === 'student') {
         try {
           const progress = await request(api + 'progress');
           for (const id of progress.completed) completed.add(id);
