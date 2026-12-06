@@ -15,8 +15,17 @@
 .p2-paper-pages { width: 100%; }
 .p2-paper-label { padding: .45rem .25rem; }
 .p2-paper-label button { min-height: 40px; }
-.p2-paper-sheet { position: relative; outline: 1px solid #c1cec3; outline-offset: -1px; margin-bottom: .75rem; background: #fff; }
-.p2-paper-sheet img { display: block; width: 100%; height: auto; user-select: none; }
+.p2-paper-sheet {
+  position: relative;
+  outline: 1px solid #c1cec3;
+  outline-offset: -1px;
+  margin-bottom: .75rem;
+  background: #fff;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.p2-paper-sheet img { display: block; width: 100%; height: auto; pointer-events: none; }
 .p2-paper-answer-space { aspect-ratio: 4 / 3; }
 .p2-paper-sheet canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
 .p2-paper-pages[data-tool="browse"] canvas { pointer-events: none; }

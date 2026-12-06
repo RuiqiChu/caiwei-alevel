@@ -335,6 +335,7 @@
       const page = question.qp_pages[i];
       const extraSpace = question.answer_space_pages?.includes(page);
       const frame = element('div', '', {class: 'p2-paper-sheet'});
+      frame.addEventListener('contextmenu', event => event.preventDefault());
       const image = element('img', '', {src: url, alt: '原卷题面 · 第 ' + page + ' 页', draggable: 'false'});
       const canvas = element('canvas', '', {'aria-label': '在原卷第 ' + page + ' 页书写', 'data-paper-page': page});
       const board = {page, image, canvas, ctx: canvas.getContext('2d'), ready: false};
@@ -366,6 +367,7 @@
       }
       canvas.addEventListener('pointerdown', event => {
         if (!board.ready || active || tool === 'browse' || event.button !== 0) return;
+        event.preventDefault();
         const point = position(event);
         const stroke = {page, tool, points: [point]};
         active = {pointer: event.pointerId, stroke};
