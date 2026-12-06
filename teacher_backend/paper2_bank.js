@@ -333,6 +333,7 @@
 
     question.qp_images.forEach((url, i) => {
       const page = question.qp_pages[i];
+      const extraSpace = question.answer_space_pages?.includes(page);
       const frame = element('div', '', {class: 'p2-paper-sheet'});
       const image = element('img', '', {src: url, alt: '原卷题面 · 第 ' + page + ' 页', draggable: 'false'});
       const canvas = element('canvas', '', {'aria-label': '在原卷第 ' + page + ' 页书写', 'data-paper-page': page});
@@ -347,12 +348,12 @@
         }, 'text-button'));
       pages.append(pageHeading, frame);
       frame.append(image, canvas);
-      if (question.answer_space) {
+      if (extraSpace) {
         frame.append(element('div', '', {class: 'p2-paper-answer-space', 'aria-hidden': 'true'}));
       }
       function initialize() {
         canvas.width = image.naturalWidth;
-        canvas.height = image.naturalHeight + (question.answer_space ? Math.round(image.naturalWidth / 2) : 0);
+        canvas.height = image.naturalHeight + (extraSpace ? Math.round(image.naturalWidth * .75) : 0);
         board.ready = canvas.width > 0 && canvas.height > 0;
         repaint(page);
       }
@@ -408,7 +409,9 @@
           paper.width = Math.round(canvas.width * scale);
           paper.height = Math.round(canvas.height * scale);
           const ctx = paper.getContext('2d', {alpha: false});
-          ctx.drawImage(image, 0, 0, paper.width, paper.height);
+          ctx.fillStyle = '#fff';
+          ctx.fillRect(0, 0, paper.width, paper.height);
+          ctx.drawImage(image, 0, 0, paper.width, Math.round(image.naturalHeight * scale));
           ctx.drawImage(canvas, 0, 0, paper.width, paper.height);
           const png = paper.toDataURL('image/png').split(',')[1];
           if (png.length <= maxEncoded) return {page, png};

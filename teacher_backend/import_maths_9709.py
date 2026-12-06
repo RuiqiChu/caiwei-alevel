@@ -3,6 +3,7 @@
 import argparse
 from collections import Counter, defaultdict
 from contextlib import closing
+from functools import lru_cache
 from hashlib import sha256
 from io import BytesIO
 import json
@@ -12,7 +13,8 @@ import sqlite3
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
-from PIL import Image
+from PIL import Image, ImageOps
+import pypdfium2
 
 from import_physics_paper4 import SCHEMA, SEASONS, digest, indexed, packed
 
@@ -104,11 +106,46 @@ def private_page_bounds(capture, neighbours):
     return keep_top, keep_bottom
 
 
-def save_captures(question, assets, captures, archive, target, db, private_pages, *, review):
+def writing_rows(image):
+    # A ruled answer line covers much more horizontal space than ordinary glyphs.
+    mask = ImageOps.grayscale(image).point([255 if value < 170 else 0 for value in range(256)])
+    row_density = mask.resize((1, image.height), Image.Resampling.BOX).tobytes()
+    return bytes(value == 0 or 35 <= value <= 185 for value in row_density)
+
+
+def restore_writing_space(image, capture, neighbours, source_page):
+    left, _, right, bottom = capture['crop_box']
+    next_top = min((other['crop_box'][1] for other in neighbours
+                    if other['question_id'] != capture['question_id'] and other['crop_box'][3] > bottom),
+                   default=.94)
+    stop = min(.94, next_top)
+    restored = False
+    if stop - bottom >= .04:
+        page = source_page(capture['source_asset_id'], capture['source_pdf_page'], capture['render_dpi'])
+        strip = page.crop((round(left * page.width), round(bottom * page.height),
+                           round(right * page.width), round(stop * page.height)))
+        first_content = writing_rows(strip).find(b'\0')
+        height = strip.height if first_content < 0 else max(0, first_content - 6)
+        if height >= .06 * image.width:
+            strip = strip.crop((0, 0, strip.width, height)).resize((image.width, height), Image.Resampling.BILINEAR)
+            extended = Image.new('RGB', (image.width, image.height + height), 'white')
+            extended.paste(image, (0, 0))
+            extended.paste(strip, (0, image.height))
+            image = extended
+            restored = True
+    open_rows = writing_rows(image)
+    spans = open_rows.split(b'\0')
+    # A scan may already include a substantial space between two subquestions.
+    needs_extra = max(map(len, spans)) < .36 * image.width
+    return image, restored, needs_extra
+
+
+def save_captures(question, assets, captures, archive, target, db, private_pages, qp_pages, source_page, *, review):
     qid, source = question['question_id'], question['source']
     folder = target / ('review_captures' if review else 'bank_captures') / qid
     folder.mkdir(parents=True)
     ms_images = []
+    extra_pages = []
     changes = Counter()
     for role, field in CAPTURE_FIELD.items():
         aid = source[role + '_asset_id']
@@ -126,26 +163,41 @@ def save_captures(question, assets, captures, archive, target, db, private_pages
             if role == 'ms' and neighbours:
                 changes['shared_ms_pages_withheld'] += 1
                 continue
-            if role == 'qp' and neighbours:
-                new_top, new_bottom = private_page_bounds(capture, neighbours)
+            if role == 'qp' and not review:
                 _, top, _, bottom = capture['crop_box']
-                if (new_top, new_bottom) != (top, bottom):
-                    with Image.open(BytesIO(content)) as image:
+                new_top, new_bottom = private_page_bounds(capture, neighbours)
+                trimmed = (new_top, new_bottom) != (top, bottom)
+                with Image.open(BytesIO(content)) as image:
+                    visible = image
+                    if trimmed:
                         pixel = lambda y: round((y - top) * image.height / (bottom - top))
                         visible = image.crop((0, pixel(new_top), image.width, pixel(new_bottom)))
+                    if new_bottom == bottom:
+                        visible, restored, needs_extra = restore_writing_space(
+                            visible, capture, qp_pages[aid, page], source_page)
+                    else:
+                        restored, needs_extra = False, True
+                    if trimmed or restored:
                         output = BytesIO()
                         visible.save(output, format='PNG')
                         content = output.getvalue()
+                if trimmed:
                     changes['shared_qp_padding_trimmed'] += 1
+                if restored:
+                    changes['original_answer_space_restored'] += 1
+                if needs_extra:
+                    extra_pages.append(page)
+                    changes['additional_answer_space'] += 1
             (folder / name).write_bytes(content)
             table = 'review_captures' if review else 'captures'
             db.execute(f'INSERT INTO {table} VALUES (?,?,?,?,?)', (qid, role, page, name, sha256(content).hexdigest()))
             if role == 'ms':
                 ms_images.append(page)
-    return ms_images, changes
+    return ms_images, extra_pages, changes
 
 
-def build_bank(target, questions, assets, topics, version, captures, issues, archive, private_pages, source_zip):
+def build_bank(target, questions, assets, topics, version, captures, issues, archive, private_pages, qp_pages,
+               source_page, source_zip):
     target.mkdir()
     result = Counter(READY=0, NEEDS_REVIEW=0)
     with closing(sqlite3.connect(target / 'bank.sqlite')) as db, db:
@@ -182,15 +234,17 @@ def build_bank(target, questions, assets, topics, version, captures, issues, arc
                     raise ValueError(f'Public question lacks a syllabus topic: {qid}')
                 parts = rubric_parts(question)
                 payload.update(parts=parts, marking_rules=question['marking_rules'], text=question['stem_en'] or '',
-                               classification='CONFIRMED', issues=[], answer_space=payload['year'] <= 2017)
+                               classification='CONFIRMED', issues=[])
                 db.execute('INSERT INTO bank_questions VALUES (?,?,?,?,?,?,?,?)',
                            (qid, paper, payload['number'], payload['marks'], primary, question['duplicate_of'] or qid,
                             question['marking_status'], packed(payload)))
                 db.executemany('INSERT INTO bank_question_topic_links VALUES (?,?,?)',
                                [(qid, entry['code'], entry['role']) for entry in payload['topics']])
-            ms_images, changes = save_captures(question, assets, captures, archive, target, db, private_pages, review=review)
+            ms_images, extra_pages, changes = save_captures(
+                question, assets, captures, archive, target, db, private_pages, qp_pages, source_page, review=review)
             if not review:
                 payload['ms_image_pages'] = ms_images
+                payload['answer_space_pages'] = extra_pages
                 payload['official_ms_rows'] = [
                     {'label': part['label'], 'text': part['rubric']['content_text']}
                     for part in parts if not set(part['rubric']['ms_pdf_pages']) <= set(ms_images)
@@ -224,9 +278,20 @@ def import_banks(workspace, output):
         versions = indexed(manifest['syllabus_versions'], 'syllabus_version_id')
         version, = versions.values()
         private_pages = defaultdict(list)
+        qp_pages = defaultdict(list)
         for capture in captures.values():
+            key = capture['source_asset_id'], capture['source_pdf_page']
+            if capture['usage_role'] == 'QUESTION_PAGE':
+                qp_pages[key].append(capture)
             if placement(questions[capture['question_id']])[1] == 'NEEDS_REVIEW':
-                private_pages[capture['source_asset_id'], capture['source_pdf_page']].append(capture)
+                private_pages[key].append(capture)
+
+        @lru_cache(maxsize=12)
+        def source_page(asset_id, page_number, dpi):
+            with pypdfium2.PdfDocument(sources.read(assets[asset_id]['relative_path'])) as pdf:
+                with closing(pdf[page_number - 1]) as page:
+                    with closing(page.render(scale=dpi / 72)) as bitmap:
+                        return bitmap.to_pil().convert('RGB')
         issues = defaultdict(list)
         for issue in audit['issues']:
             issues[issue['question_id']].append(issue)
@@ -237,7 +302,8 @@ def import_banks(workspace, output):
             for paper, target in targets.items():
                 assigned = (q for q in questions.values() if placement(q)[0] == paper)
                 counts[paper] = build_bank(scratch / target.name, assigned, assets, topics, version, captures,
-                                           issues, handoff, private_pages, source_path.relative_to(workspace).as_posix())
+                                           issues, handoff, private_pages, qp_pages, source_page,
+                                           source_path.relative_to(workspace).as_posix())
             for target in targets.values():
                 (scratch / target.name).rename(target)
     return {'handoff_sha256': digest(handoff_path), 'source_sha256': digest(source_path),

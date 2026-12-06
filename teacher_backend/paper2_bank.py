@@ -90,6 +90,8 @@ class Paper2Bank:
         question = json.loads(row['payload_json'])
         question['gradable'] = row['marking_status'] == 'MATCHED'
         question['qualification'] = self.spec.qualification
+        if self.spec in MATHS:
+            question.setdefault('answer_space_pages', question['qp_pages'])
         for role in ('qp', 'ms'):
             pages = question.get(role + '_image_pages', question[role + '_pages'])
             question[role + '_images'] = [f'{self.spec.image}{qid}/{role}-{page}.png' for page in pages]
@@ -150,8 +152,8 @@ def bank_response(handler, path, query, bank=None):
     if question and path == api + 'question':
         keys = ('id','year','season','component','number','marks','qp_file','qp_pages','qp_images','gradable')
         payload = {key: question[key] for key in keys}
-        if question.get('answer_space'):
-            payload['answer_space'] = True
+        if 'answer_space_pages' in question:
+            payload['answer_space_pages'] = question['answer_space_pages']
         pad_sources = question['parts'] if question['gradable'] else question.get('answer_parts', question['parts'])
         payload['parts'] = [{'label': part['label'] or f'#{i + 1}', 'marks': part['marks']}
                             for i, part in enumerate(pad_sources)]
@@ -322,8 +324,11 @@ def grade_on_paper(question, sheets, pilot):
         'true only when you see additional blue answer ink that you cannot match to any listed part. Printed marks, '
         'missing pages and empty answer areas do not count as unassigned ink.'
     )
-    if question.get('answer_space'):
-        instructions += ' Use handwritten part labels to assign blue ink in the blank space below the printed question.'
+    if 'answer_space_pages' in question:
+        instructions += (
+            ' Also read all blue work in the ruled or blank area below the printed question. '
+            'Use the student’s handwritten labels to match that work to the question parts.'
+        )
     with grading_model() as key:
         result = handwriting.request_model(key, instructions,
             [{'type': 'text', 'text': json.dumps({'parts_in_order': parts}, ensure_ascii=False)}, *visual_content], 1900)
