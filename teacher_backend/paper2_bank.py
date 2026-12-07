@@ -42,14 +42,15 @@ PAPER4 = BankSpec('0625-paper4', '0625_p4', '/api/paper4/', '/paper4/bank-image/
                   '/pages/physics-igcse-paper-4.html', 'Cambridge IGCSE Physics 0625 Paper 4',
                   'IGCSE Physics Paper 4', '0625', re.compile(r'0625-20\d{2}-(?:FM|MJ|ON)-4[1-3]-Q\d{2}'),
                   '/api/account/paper4-review/')
-MATHS_ID = re.compile(r'9709-20\d{2}-(?:FM|MJ|ON)-1[1235]-Q\d{2}')
+MATHS_P1_ID = re.compile(r'9709-20\d{2}-(?:FM|MJ|ON)-1[1235]-Q\d{2}')
+MATHS_P3_ID = re.compile(r'9709-20\d{2}-(?:FM|MJ|ON)-(?:1[1235]|3[123])-Q\d{2}')
 MATHS = (
     BankSpec('9709-paper1', '9709_p1', '/api/maths-p1/', '/maths/p1/image/', '/pages/maths-as-paper-1.html',
-             'Cambridge Mathematics 9709 Pure Mathematics 1', 'Pure Mathematics 1', '9709', MATHS_ID,
+             'Cambridge Mathematics 9709 Pure Mathematics 1', 'Pure Mathematics 1', '9709', MATHS_P1_ID,
              '/api/account/maths-p1-review/'),
     BankSpec('9709-paper3', '9709_p3', '/api/maths-p3/', '/maths/p3/image/', '/pages/maths-as-paper-3.html',
-             'Cambridge Mathematics 9709 Pure Mathematics 3', 'Pure Mathematics 3', '9709', MATHS_ID,
-             '/api/account/maths-p3-review/', '本题库收录现行 Topic 3.7 Vectors 的旧卷练习。题目出处保留原 Paper 1。'),
+             'Cambridge A Level Mathematics 9709 Pure Mathematics 3', 'Pure Mathematics 3', '9709', MATHS_P3_ID,
+             '/api/account/maths-p3-review/', 'A2 Pure Mathematics 3 历年真题。归入 Topic 3.7 的旧卷向量题保留原 Paper 1 出处。'),
 )
 
 
@@ -385,7 +386,11 @@ def score_transcripts(key, question, transcripts, *, visual_content=()):
                     ))
         content = json.dumps({'question': question['text'], 'parts': rubric, 'requested_indices': pending,
                               'official_marking_rules': question.get('marking_rules', ())}, ensure_ascii=False)
-        if visual_content and any(VISUAL_ANSWER.search(question['parts'][index]['prompt']) for index in pending):
+        if visual_content and question.get('question_source_mode') == 'SOURCE_IMAGE':
+            instructions += (' The official question and mark-scheme images are authoritative for mathematical '
+                             'notation and diagrams. The extracted text may omit symbols. Read the images first '
+                             'and mark only the blue handwriting. Request review for any unresolved ambiguity.')
+        elif visual_content and any(VISUAL_ANSWER.search(question['parts'][index]['prompt']) for index in pending):
             instructions += (' For a drawn answer, inspect the blue student ink on the attached original graph '
                              'or diagram before applying the rubric. Printed black lines are only the original '
                              'question. If the blue marks cannot be interpreted confidently, request review.')

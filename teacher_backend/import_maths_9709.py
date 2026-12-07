@@ -9,6 +9,7 @@ from io import BytesIO
 import json
 from pathlib import Path
 import re
+from shutil import copytree
 import sqlite3
 from tempfile import TemporaryDirectory
 from zipfile import ZipFile
@@ -21,17 +22,24 @@ from import_physics_paper4 import SCHEMA, SEASONS, digest, indexed, packed
 
 RAW = Path('data/raw/Maths/9709')
 PREFIX = '9709-AS-2015-2026-'
-QUESTION = re.compile(r'9709-(20\d{2})-(FM|MJ|ON)-(1[1235])-Q(\d{2})')
+PAPER3_DATA = RAW / 'data/Paper 3'
+PAPER3_SOURCES = RAW / 'source/Pastpapers/Paper 3/9709-A2-2015-2026-sources.zip'
+QUESTION = re.compile(r'9709-(20\d{2})-(FM|MJ|ON)-(1[1235]|3[123])-Q(\d{2})')
 CAPTURE_FIELD = {'qp': 'question_capture_paths', 'ms': 'mark_scheme_capture_paths'}
 
 
 def placement(question):
     state = question['delivery_status'], question['scope_status'], question['marking_status']
-    if state == ('READY', 'CURRENT', 'MATCHED'):
+    if str(question['paper_number']) == '3':
+        if (state == ('READY', 'CURRENT', 'MATCHED')
+                or state[0] == 'NEEDS_REVIEW'
+                or (state[0] == 'EXCLUDED' and (question['duplicate_of'] or state[1] == 'LEGACY'))):
+            return 'p3', state[0]
+    elif state == ('READY', 'CURRENT', 'MATCHED'):
         return 'p1', 'READY'
-    if state[:2] == ('NEEDS_REVIEW', 'CURRENT'):
+    elif state[:2] == ('NEEDS_REVIEW', 'CURRENT'):
         return 'p1', 'NEEDS_REVIEW'
-    if state[:2] == ('EXCLUDED', 'LEGACY') and question['historical_objective'] == '3.7':
+    elif state[:2] == ('EXCLUDED', 'LEGACY') and question['historical_objective'] == '3.7':
         return 'p3', 'READY' if state[2] == 'MATCHED' else 'NEEDS_REVIEW'
     raise ValueError(f'Unrecognized handoff state for {question["question_id"]}: {state}')
 
@@ -41,7 +49,7 @@ def question_record(question, assets, topics):
     matched = QUESTION.fullmatch(qid)
     if (not matched or (int(matched[1]), matched[2], matched[3], int(matched[4])) != (
             question['exam_year'], question['session_code'], str(question['component_code']),
-            question['original_question_number']) or str(question['paper_number']) != '1'):
+            question['original_question_number']) or str(question['paper_number']) != matched[3][0]):
         raise ValueError(f'Question identifier differs from its source: {qid}')
     source = question['source']
     for role in CAPTURE_FIELD:
@@ -50,7 +58,7 @@ def question_record(question, assets, topics):
         if (aid != qid.rsplit('-Q', 1)[0] + '-' + role.upper() or not pages
                 or pages != sorted(set(pages)) or any(not 1 <= page <= assets[aid]['page_count'] for page in pages)):
             raise ValueError(f'Question source does not match the exam: {qid}, {role}')
-    primary = question['primary_objective'] or question['historical_objective']
+    primary = question['primary_objective'] or question.get('historical_objective')
     codes = [primary, *[code for code in question['secondary_objectives'] if code != primary]]
     return {
         'id': qid, 'year': int(matched[1]), 'season': SEASONS[matched[2]],
@@ -72,16 +80,26 @@ def rubric_parts(question):
         if part['kind'] != 'ANSWER':
             continue
         official = part['official_mark_scheme']
+        group_id = part.get('qp_mark_group_id')
+        group = parts[group_id]['qp_mark_group'] if group_id else None
+        if group and (part['qp_marks'] is not None or part['part_id'] not in group['child_part_ids']
+                      or group['printed_marks'] != sum(parts[pid]['official_mark_scheme']['marks_max']
+                                                       for pid in group['child_part_ids'])):
+            raise ValueError(f'Official scoring does not match the printed group subtotal: {group_id}')
+        maximum = official['marks_max'] if group else part['qp_marks']
         if (not official or official['answer_type'] != 'OFFICIAL_MS_REFERENCE'
                 or not official['ms_pdf_pages']
                 or not set(official['ms_pdf_pages']) <= set(question['source']['ms_pdf_pages'])
-                or part['marking_status'] != 'MATCHED' or official['marks_max'] != part['qp_marks']
+                or part['marking_status'] != 'MATCHED' or official['marks_max'] != maximum
                 or not official['content_text'].strip()):
             raise ValueError(f'Unverified official scoring row: {part["part_id"]}')
         parent = parts.get(part['parent_part_id'])
         prompt = '\n'.join(text for text in (stem, parent['prompt_en'] if parent else '', part['prompt_en']) if text)
-        result.append({'label': part['label'] or f'#{len(result) + 1}', 'part_id': part['part_id'],
-                       'marks': part['qp_marks'], 'prompt': prompt, 'rubric': official})
+        label = part['label']
+        if parent and str(question['paper_number']) == '3':
+            label = parent['label'] + label
+        result.append({'label': label or f'#{len(result) + 1}', 'part_id': part['part_id'],
+                       'marks': maximum, 'prompt': prompt, 'rubric': official})
     if not result or sum(part['marks'] for part in result) != question['marks_total']:
         raise ValueError(f'Official scoring maximum does not match the question: {question["question_id"]}')
     return result
@@ -140,7 +158,7 @@ def restore_writing_space(image, capture, neighbours, source_page):
     return image, restored, needs_extra
 
 
-def save_captures(question, assets, captures, archive, target, db, private_pages, qp_pages, source_page, *, review):
+def save_captures(question, assets, captures, read_capture, target, db, private_pages, qp_pages, source_page, *, review):
     qid, source = question['question_id'], question['source']
     folder = target / ('review_captures' if review else 'bank_captures') / qid
     folder.mkdir(parents=True)
@@ -156,7 +174,7 @@ def save_captures(question, assets, captures, archive, target, db, private_pages
                     or capture['source_asset_id'] != aid or capture['source_pdf_page'] != page
                     or assets[aid]['role'].lower() != role):
                 raise ValueError(f'Unexpected capture provenance: {path}')
-            content = archive.read(path)
+            content = read_capture(path)
             if sha256(content).hexdigest() != capture['sha256']:
                 raise ValueError(f'Capture hash differs from the audit: {path}')
             neighbours = private_pages.get((aid, page), ()) if not review else ()
@@ -196,52 +214,88 @@ def save_captures(question, assets, captures, archive, target, db, private_pages
     return ms_images, extra_pages, changes
 
 
-def build_bank(target, questions, assets, topics, version, captures, issues, archive, private_pages, qp_pages,
-               source_page, source_zip):
-    target.mkdir()
+def build_bank(target, questions, assets, topics, version, captures, issues, read_capture, private_pages, qp_pages,
+               source_page, source_zip, *, base=None):
+    if base:
+        copytree(base, target)
+    else:
+        target.mkdir()
     result = Counter(READY=0, NEEDS_REVIEW=0)
     with closing(sqlite3.connect(target / 'bank.sqlite')) as db, db:
-        db.executescript(SCHEMA)
-        db.executemany('INSERT INTO assets VALUES (?,?,?,?,?,?)', (
-            (aid, asset['role'], f'{source_zip}!/{asset["relative_path"]}', asset['original_filename'],
-             asset['page_count'], asset['sha256']) for aid, asset in assets.items()))
-        db.executemany('INSERT INTO topics VALUES (?,?,?,?)', (
-            (code, topic['label_en'], version['asset_id'], topic['source_pdf_page']) for code, topic in topics.items()))
-        papers = set()
+        if base:
+            if db.execute('PRAGMA user_version').fetchone() != (2,):
+                raise ValueError('Existing Mathematics bank requires schema version 2')
+            db.execute('PRAGMA foreign_keys=ON')
+        else:
+            db.executescript(SCHEMA)
+        for aid, asset in assets.items():
+            metadata = asset['role'], asset['original_filename'], asset['page_count'], asset['sha256']
+            asset_path = f'{source_zip}!/{asset["relative_path"]}'
+            db.execute('INSERT INTO assets VALUES (?,?,?,?,?,?) ON CONFLICT(asset_id) DO NOTHING',
+                       (aid, metadata[0], asset_path, *metadata[1:]))
+            stored = db.execute('SELECT role, original_filename, page_count, sha256 FROM assets WHERE asset_id=?',
+                                (aid,)).fetchone()
+            if stored != metadata:
+                raise ValueError(f'Original PDF differs from the existing bank: {aid}')
+            db.execute('UPDATE assets SET relative_path=? WHERE asset_id=? AND relative_path<>?',
+                       (asset_path, aid, asset_path))
+        for code, topic in topics.items():
+            row = code, topic['label_en'], version['asset_id'], topic['source_pdf_page']
+            db.execute('INSERT INTO topics VALUES (?,?,?,?) ON CONFLICT(code) DO NOTHING', row)
+            if db.execute('SELECT * FROM topics WHERE code=?', (code,)).fetchone() != row:
+                raise ValueError(f'Syllabus topic differs from the existing bank: {code}')
+        papers = {}
         for question in questions:
-            bank, state = placement(question)
+            _, state = placement(question)
             payload = question_record(question, assets, topics)
             qid = payload['id']
             paper = qid.rsplit('-Q', 1)[0]
             source = question['source']
+            paper_row = (paper, payload['year'], payload['season'], payload['component'],
+                         source['qp_asset_id'], source['ms_asset_id'])
             if paper not in papers:
-                db.execute('INSERT INTO papers VALUES (?,?,?,?,?,?)', (
-                    paper, payload['year'], payload['season'], payload['component'],
-                    source['qp_asset_id'], source['ms_asset_id']))
-                papers.add(paper)
+                db.execute('INSERT INTO papers VALUES (?,?,?,?,?,?) ON CONFLICT(paper_id) DO NOTHING', paper_row)
+                papers[paper] = db.execute('SELECT * FROM papers WHERE paper_id=?', (paper,)).fetchone()
+            if papers[paper] != paper_row:
+                raise ValueError(f'Original paper differs from the existing bank: {paper}')
+            row = qid, paper, state, question['scope_status'], question['marking_status'], packed(question)
+            previous = db.execute('SELECT * FROM handoff_questions WHERE question_id=?', (qid,)).fetchone()
+            if previous:
+                if previous != row:
+                    raise ValueError(f'Existing question differs from the incoming record: {qid}')
+                result['already_imported'] += 1
+                continue
             db.execute('INSERT INTO handoff_questions VALUES (?,?,?,?,?,?)',
-                       (qid, paper, state, question['scope_status'], question['marking_status'], packed(question)))
+                       row)
+            result[state] += 1
+            if state == 'EXCLUDED':
+                continue
             review = state == 'NEEDS_REVIEW'
             rows = issues[qid]
             if review:
+                if not rows and question['scope_status'] == 'MIXED' and question['classification_note_cn']:
+                    rows = [{'description_cn': question['classification_note_cn'],
+                             'next_step_cn': '对照现行考纲逐小问复核，确认可独立保留的范围。'}]
                 if not rows:
                     raise ValueError(f'Teacher review lacks an audit reason: {qid}')
                 payload['issues'] = [{'reason': issue['description_cn'], 'next_step': issue['next_step_cn']} for issue in rows]
                 db.execute('INSERT INTO review_questions VALUES (?,?)', (qid, packed(payload)))
             else:
-                primary = question['primary_objective'] if bank == 'p1' else question['historical_objective']
+                primary = question['primary_objective'] or question.get('historical_objective')
                 if not payload['topics'] or payload['topics'][0]['code'] != primary:
                     raise ValueError(f'Public question lacks a syllabus topic: {qid}')
                 parts = rubric_parts(question)
                 payload.update(parts=parts, marking_rules=question['marking_rules'], text=question['stem_en'] or '',
                                classification='CONFIRMED', issues=[])
+                if question.get('question_source_mode') == 'SOURCE_IMAGE':
+                    payload['question_source_mode'] = 'SOURCE_IMAGE'
                 db.execute('INSERT INTO bank_questions VALUES (?,?,?,?,?,?,?,?)',
                            (qid, paper, payload['number'], payload['marks'], primary, question['duplicate_of'] or qid,
                             question['marking_status'], packed(payload)))
                 db.executemany('INSERT INTO bank_question_topic_links VALUES (?,?,?)',
                                [(qid, entry['code'], entry['role']) for entry in payload['topics']])
             ms_images, extra_pages, changes = save_captures(
-                question, assets, captures, archive, target, db, private_pages, qp_pages, source_page, review=review)
+                question, assets, captures, read_capture, target, db, private_pages, qp_pages, source_page, review=review)
             if not review:
                 payload['ms_image_pages'] = ms_images
                 payload['answer_space_pages'] = extra_pages
@@ -250,31 +304,40 @@ def build_bank(target, questions, assets, topics, version, captures, issues, arc
                     for part in parts if not set(part['rubric']['ms_pdf_pages']) <= set(ms_images)
                 ]
                 db.execute('UPDATE bank_questions SET payload_json=? WHERE question_id=?', (packed(payload), qid))
-            result[state] += 1
             result.update(changes)
         if db.execute('PRAGMA integrity_check').fetchone() != ('ok',) or db.execute('PRAGMA foreign_key_check').fetchone():
             raise ValueError(f'SQLite integrity failure: {target.name}')
     return dict(result)
 
 
-def import_banks(workspace, output):
-    handoff_path, source_path = (workspace / RAW / f'{PREFIX}{kind}.zip' for kind in ('data', 'sources'))
-    targets = {paper: output / f'9709_{paper}' for paper in ('p1', 'p3')}
+def import_batch(workspace, output, read_handoff, source_path, *, paper3=False):
+    banks = ('p3',) if paper3 else ('p1', 'p3')
+    targets = {paper: output / f'9709_{paper}' for paper in banks}
+    base = workspace / 'data/working/pilots/9709_p3' if paper3 else None
     for target in targets.values():
         if target.exists():
             raise FileExistsError(f'Build into a new destination: {target}')
-    with ZipFile(handoff_path) as handoff, ZipFile(source_path) as sources:
-        manifest = json.loads(handoff.read('manifest.json'))
-        audit = json.loads(handoff.read('audit.json'))
-        questions = indexed(json.loads(handoff.read('questions.json')), 'question_id')
-        topics = indexed(json.loads(handoff.read('syllabus_topics.json')), 'reference_code')
+    with ZipFile(source_path) as sources:
+        manifest = json.loads(read_handoff('manifest.json'))
+        if paper3 and (manifest['format_version'], manifest['bank_level']) != ('cambridge-structured-handoff-v1', 'A2'):
+            raise ValueError('Unexpected Paper 3 handoff format or level')
+        audit = json.loads(read_handoff('audit.json'))
+        questions = indexed(json.loads(read_handoff('questions.json')), 'question_id')
+        topics = indexed(json.loads(read_handoff('syllabus_topics.json')), 'reference_code')
         assets = indexed(manifest['assets'], 'asset_id')
         captures = indexed(audit['captures'], 'relative_path')
         for asset in assets.values():
-            if sha256(sources.read(asset['relative_path'])).hexdigest() != asset['sha256']:
+            original = sources.read(asset['relative_path'])
+            if sha256(original).hexdigest() != asset['sha256']:
                 raise ValueError(f'Original PDF hash differs from the manifest: {asset["relative_path"]}')
+            if paper3:
+                with pypdfium2.PdfDocument(original) as pdf:
+                    if len(pdf) != asset['page_count']:
+                        raise ValueError(f'Original PDF page count differs from the manifest: {asset["relative_path"]}')
         if set(captures) != {path for question in questions.values() for field in CAPTURE_FIELD.values() for path in question[field]}:
             raise ValueError('The questions and audit do not reference the same set of captures.')
+        if paper3 and any(str(question['paper_number']) != '3' for question in questions.values()):
+            raise ValueError('Paper 3 handoff contains another component')
         versions = indexed(manifest['syllabus_versions'], 'syllabus_version_id')
         version, = versions.values()
         private_pages = defaultdict(list)
@@ -283,8 +346,11 @@ def import_banks(workspace, output):
             key = capture['source_asset_id'], capture['source_pdf_page']
             if capture['usage_role'] == 'QUESTION_PAGE':
                 qp_pages[key].append(capture)
-            if placement(questions[capture['question_id']])[1] == 'NEEDS_REVIEW':
+            state = placement(questions[capture['question_id']])[1]
+            if state == 'NEEDS_REVIEW' or (paper3 and state == 'EXCLUDED'):
                 private_pages[key].append(capture)
+            if paper3 and sha256(read_handoff(capture['relative_path'])).hexdigest() != capture['sha256']:
+                raise ValueError(f'Capture hash differs from the audit: {capture["relative_path"]}')
 
         @lru_cache(maxsize=12)
         def source_page(asset_id, page_number, dpi):
@@ -302,20 +368,43 @@ def import_banks(workspace, output):
             for paper, target in targets.items():
                 assigned = (q for q in questions.values() if placement(q)[0] == paper)
                 counts[paper] = build_bank(scratch / target.name, assigned, assets, topics, version, captures,
-                                           issues, handoff, private_pages, qp_pages, source_page,
-                                           source_path.relative_to(workspace).as_posix())
+                                           issues, read_handoff, private_pages, qp_pages, source_page,
+                                           source_path.relative_to(workspace).as_posix(), base=base)
             for target in targets.values():
                 (scratch / target.name).rename(target)
-    return {'handoff_sha256': digest(handoff_path), 'source_sha256': digest(source_path),
+    return {'source_sha256': digest(source_path),
             'syllabus': version['syllabus_version_id'], 'banks': counts, 'source_assets': len(assets),
             'question_captures_verified': len(captures), 'audit_issues': dict(Counter(x['issue_type'] for x in audit['issues']))}
+
+
+def import_banks(workspace, output):
+    handoff_path, source_path = (workspace / RAW / f'{PREFIX}{kind}.zip' for kind in ('data', 'sources'))
+    with ZipFile(handoff_path) as handoff:
+        result = import_batch(workspace, output, handoff.read, source_path)
+    return {'handoff_sha256': digest(handoff_path), **result}
+
+
+def import_paper3(workspace, output):
+    handoff = (workspace / PAPER3_DATA).resolve()
+
+    def read_handoff(relative_path):
+        path = (handoff / relative_path).resolve()
+        if not path.is_relative_to(handoff):
+            raise ValueError(f'Handoff path escapes the data directory: {relative_path}')
+        return path.read_bytes()
+
+    return import_batch(workspace, output, read_handoff, workspace / PAPER3_SOURCES, paper3=True)
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--workspace', type=Path, default=Path.cwd())
     parser.add_argument('--output', type=Path)
+    parser.add_argument('--paper3-update', action='store_true', help='merge the A2 handoff into a copy of the current Paper 3 bank')
     args = parser.parse_args()
+    if args.paper3_update and args.output is None:
+        parser.error('--paper3-update requires a separate --output directory')
     root = args.workspace.resolve()
     output = args.output or root / 'data/working/pilots'
-    print(json.dumps(import_banks(root, output), indent=2))
+    importer = import_paper3 if args.paper3_update else import_banks
+    print(json.dumps(importer(root, output), indent=2))
