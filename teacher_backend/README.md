@@ -23,4 +23,4 @@ GitHub Pages 托管静态练习页面。教师后台和账号同步需要运行 
 python -B teacher_backend/account_preview.py --database ../caiwei-accounts.sqlite --paper2-workspace 'D:\你的项目目录'
 ```
 
-工作区的 `data/working/pilots/9702_p2/` 需包含试点 SQLite 和 `captures/` 中的原题图及 MS 截图。这些资料留在本机。打开本地首页，点击「AS Physics Paper 2」。批改密钥从本机 `SILICONFLOW_API_KEY` 环境变量读取。
+工作区的 `data/working/pilots/9702_p2/` 需包含试点 SQLite 和 `captures/` 中的原题图及 MS 截图。这些资料留在本机。打开本地首页，点击「AS Physics Paper 2」。使用智谱批改时，设置环境变量 `GRADING_PROVIDER=zhipu` 和 `ZHIPU_API_KEY`。默认使用 `SILICONFLOW_API_KEY` 对应的硅基流动接口。

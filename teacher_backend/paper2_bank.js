@@ -564,7 +564,8 @@
       actions.append(grade);
       if (syncEnabled) {
         const resultNote = syncProgress ? '课堂账号同步得分与评语。' : '教师试批结果显示在当前页面。';
-        answer.append(element('p', 'AI 批改会将写过的原卷页面和笔迹发送给硅基流动。' + resultNote));
+        const provider = bankRoot.dataset.gradingProvider || 'AI 批改服务';
+        answer.append(element('p', `AI 批改会将写过的原卷页面和笔迹发送给${provider}。` + resultNote));
       }
     }
     actions.append(reveal);

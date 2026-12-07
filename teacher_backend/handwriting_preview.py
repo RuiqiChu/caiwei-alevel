@@ -1,10 +1,12 @@
 """Grade the local Paper 2 pilot using the verified SQLite marking points."""
 
 from base64 import b64encode
+from dataclasses import dataclass
 from http.client import IncompleteRead
 import json
 import logging
 from os import environ
+import re
 from struct import unpack
 import sys
 from threading import BoundedSemaphore
@@ -15,8 +17,20 @@ from urllib.request import Request, urlopen
 from paper2_marks import apply_verified_rules
 
 
-MODEL = 'Qwen/Qwen3.5-4B'
-ENDPOINT = 'https://api.siliconflow.cn/v1/chat/completions'
+@dataclass(frozen=True)
+class Provider:
+    name: str
+    key_variable: str
+    model: str
+    endpoint: str
+
+
+PROVIDERS = {
+    'siliconflow': Provider('硅基流动', 'SILICONFLOW_API_KEY', 'Qwen/Qwen3.5-4B',
+                            'https://api.siliconflow.cn/v1/chat/completions'),
+    'zhipu': Provider('智谱 AI', 'ZHIPU_API_KEY', 'glm-4.6v-flash',
+                      'https://open.bigmodel.cn/api/paas/v4/chat/completions'),
+}
 PAGE_PATH = '/handwriting-preview.js'
 GRADE_PATH = '/api/handwriting-preview/grade'
 MAX_IMAGE_BYTES = 768 * 1024
@@ -30,15 +44,23 @@ class GradeError(ValueError):
         self.status = status
 
 
+def grading_provider():
+    name = environ.get('GRADING_PROVIDER', 'siliconflow').strip().lower()
+    if name not in PROVIDERS:
+        raise ValueError('Unsupported GRADING_PROVIDER.')
+    return PROVIDERS[name]
+
+
 def configured_key():
-    key = environ.get('SILICONFLOW_API_KEY', '').strip()
+    variable = grading_provider().key_variable
+    key = environ.get(variable, '').strip()
     if key or sys.platform != 'win32':
         return key
     import winreg
 
     try:
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, 'Environment') as user_env:
-            value, _ = winreg.QueryValueEx(user_env, 'SILICONFLOW_API_KEY')
+            value, _ = winreg.QueryValueEx(user_env, variable)
             return value.strip() if isinstance(value, str) else ''
     except OSError:
         return ''
@@ -56,7 +78,7 @@ def grade(image, question, answered):
     validate_png(image)
     key = configured_key()
     if not key:
-        raise GradeError(503, '本地服务没有读取到硅基流动 API Key。')
+        raise GradeError(503, '批改服务未配置 API Key。')
     if not GRADE_SLOT.acquire(blocking=False):
         raise GradeError(429, '正在批改另一份答案，请稍后再试。')
     try:
@@ -193,17 +215,32 @@ def streamed_content(response, deadline):
 
 
 def request_model(key, instructions, content, max_tokens):
+    provider = grading_provider()
+    zhipu = provider is PROVIDERS['zhipu']
+    if zhipu:
+        instructions += (' Return only the requested JSON object. '
+                         'Use plain text inside JSON strings for formulas and escape any literal backslashes.')
+        if isinstance(content, list):
+            prefix = 'data:image/png;base64,'
+            content = [
+                {'type': 'image_url', 'image_url': {'url': block['image_url']['url'].removeprefix(prefix)}}
+                if block['type'] == 'image_url' else block
+                for block in content
+            ]
     request_body = {
-        'model': MODEL, 'messages': [{'role': 'system', 'content': instructions},
-                                     {'role': 'user', 'content': content}],
-        'response_format': {'type': 'json_object'},
-        'enable_thinking': False,
+        'model': provider.model, 'messages': [{'role': 'system', 'content': instructions},
+                                              {'role': 'user', 'content': content}],
         'temperature': 0.1,
         'max_tokens': max_tokens,
     }
+    if zhipu:
+        # This model accepts image Base64, but its API does not support the response_format parameter.
+        request_body['thinking'] = {'type': 'disabled'}
+    else:
+        request_body.update(response_format={'type': 'json_object'}, enable_thinking=False)
     for attempt in range(2):
         request_body['stream'] = bool(attempt)
-        request = Request(ENDPOINT, data=json.dumps(request_body).encode('utf-8'),
+        request = Request(provider.endpoint, data=json.dumps(request_body).encode('utf-8'),
                           headers={'Authorization': f'Bearer {key}', 'Content-Type': 'application/json'})
         try:
             deadline = time.monotonic() + MODEL_TIMEOUT
@@ -212,24 +249,41 @@ def request_model(key, instructions, content, max_tokens):
                     reply = streamed_content(response, deadline)
                 else:
                     reply = json.load(response)['choices'][0]['message']['content']
-            return json.loads(reply)
+            reply = reply.strip()
+            if zhipu:
+                fenced = re.fullmatch(r'```(?:json)?[^\S\r\n]*\r?\n(.*?)\r?\n```', reply, re.IGNORECASE | re.DOTALL)
+                if fenced:
+                    reply = fenced[1]
+            decoded = json.loads(reply)
+            if not isinstance(decoded, dict):
+                raise ValueError('Grading requires a JSON object.')
+            return decoded
         except HTTPError as error:
+            if zhipu:
+                try:
+                    code = str(json.load(error)['error']['code'])
+                except (OSError, KeyError, TypeError, ValueError):
+                    code = ''
+                if code.isascii() and code.isdecimal() and 3 <= len(code) <= 4:
+                    logging.warning('Zhipu grading request rejected: HTTP %s, code %s', error.code, code)
+                    if code == '1113':
+                        raise GradeError(402, '智谱账户暂时无法调用，请在控制台核对账户状态。') from None
             if error.code in (401, 403):
-                raise GradeError(503, '硅基流动拒绝了调用，请核对密钥和模型权限。') from None
+                raise GradeError(503, f'{provider.name}拒绝了调用，请核对密钥和模型权限。') from None
             if error.code == 402:
-                raise GradeError(402, '硅基流动余额不足，请到控制台查看账户余额或欠费状态。') from None
+                raise GradeError(402, f'{provider.name}账户暂时无法调用，请核对账户状态。') from None
             if error.code == 429:
-                raise GradeError(429, '硅基流动当前限流，请稍后再试。') from None
+                raise GradeError(429, f'{provider.name}当前限流，请稍后再试。') from None
             if attempt == 0 and error.code in (500, 502, 503, 504):
                 logging.warning('Retrying grading provider HTTP %s', error.code)
                 continue
-            raise GradeError(502, f'硅基流动返回 HTTP {error.code}，请稍后再试。') from None
+            raise GradeError(502, f'{provider.name}返回 HTTP {error.code}，请稍后再试。') from None
         except (OSError, IncompleteRead) as error:
             if attempt == 0:
                 logging.warning('Retrying grading provider after %s', type(error).__name__)
                 continue
-            raise GradeError(502, '连接硅基流动超时或失败，请稍后再试。') from None
-        except (KeyError, IndexError, TypeError, ValueError):
+            raise GradeError(502, f'连接{provider.name}超时或失败，请稍后再试。') from None
+        except (AttributeError, KeyError, IndexError, TypeError, ValueError):
             if attempt == 0:
                 logging.warning('Retrying grading provider after an invalid response')
                 continue

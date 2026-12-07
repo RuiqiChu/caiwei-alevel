@@ -7,6 +7,7 @@ Wants=network-online.target
 User=caiwei-account
 Group=caiwei-account
 EnvironmentFile=/etc/caiwei-account/environment
+EnvironmentFile=-/etc/caiwei-account/zhipu.env
 StateDirectory=caiwei-account
 StateDirectoryMode=0700
 UMask=0077

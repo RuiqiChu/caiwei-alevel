@@ -270,7 +270,7 @@ def validate_paper_pages(payload, allowed):
 def grading_model():
     key = handwriting.configured_key()
     if not key:
-        raise handwriting.GradeError(503, '本地服务没有读取到硅基流动 API Key。')
+        raise handwriting.GradeError(503, '批改服务未配置 API Key。')
     if not handwriting.GRADE_SLOT.acquire(blocking=False):
         raise handwriting.GradeError(429, '正在批改另一份答案，请稍后再试。')
     try:

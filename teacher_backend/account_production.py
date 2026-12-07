@@ -125,6 +125,13 @@ def production_assets(site, pilot, workspace, bank, paper4=None, *, maths=()):
             continue
         if path not in assets:
             assets[path] = ('text/html; charset=utf-8', page.read_bytes())
+    provider = handwriting.grading_provider().name
+    for written in (bank, paper4, *maths):
+        if written and written.spec.page in assets:
+            path = written.spec.page
+            mime, body = assets[path]
+            assets[path] = mime, body.replace(b'id="paper2-bank"',
+                f'id="paper2-bank" data-grading-provider="{provider}"'.encode('utf-8'), 1)
     add_account_ui(assets, maths=[bank.spec for bank in maths if bank.spec.page in assets])
     return assets
 
@@ -297,7 +304,8 @@ class ProductionHandler(preview.PreviewHandler):
                                     'paper4': bool(self.server.written_ids.get(paper2_bank.PAPER4.bank_id)),
                                     'mathsPaper1': bool(self.server.written_ids.get('9709-paper1')),
                                     'mathsPaper3': bool(self.server.written_ids.get('9709-paper3')),
-                                    'grading': bool(handwriting.configured_key())})
+                                    'grading': bool(handwriting.configured_key()),
+                                    'gradingModel': handwriting.grading_provider().model})
         for bank in self.server.written_banks:
             if request.path == bank.spec.api + 'progress':
                 return self.written_progress(request.query, bank)

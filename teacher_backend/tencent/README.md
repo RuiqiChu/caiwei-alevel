@@ -12,7 +12,9 @@ IGCSE Physics Paper 4 复用同一问答题服务。使用 `python -B data/worki
 sudo bash install.sh <部署包路径> <版本标识>
 ```
 
-硅基流动密钥由 `/etc/caiwei-account/environment` 提供，权限为 `0600`，文件中使用 `SILICONFLOW_API_KEY=...`。应用由独立的 `caiwei-account` 用户运行。学生账号、作答、日历、学习计划和 Paper 2 批改记录保存在 `/var/lib/caiwei-account/accounts.sqlite`。批改结果保留分数和评语，答题图片用于当次模型识别。测试账号数据库与正式数据库分开。
+智谱批改使用 `glm-4.6v-flash`。在服务器的 `/etc/caiwei-account/zhipu.env` 写入 `GRADING_PROVIDER=zhipu` 和 `ZHIPU_API_KEY=...`，设为 root 所有、权限 `0600`。更新服务单元后执行 `systemctl daemon-reload`，再重启 `caiwei-account.service`。健康接口的 `gradingModel` 返回当前模型。默认配置使用 `/etc/caiwei-account/environment` 中的 `SILICONFLOW_API_KEY`，可用于手动回退。
+
+应用由独立的 `caiwei-account` 用户运行。学生账号、作答、日历、学习计划和 Paper 2 批改记录保存在 `/var/lib/caiwei-account/accounts.sqlite`。批改结果保留分数和评语，答题图片用于当次模型识别。测试账号数据库与正式数据库分开。
 
 安装脚本先校验 Caddy 配置和题库，再切换服务，健康检查未通过会恢复上一版服务与配置。上一版 Caddy 配置保存在 `/var/backups/caiwei-app.*`。日常检查可使用 `systemctl status caiwei-account`、`journalctl -u caiwei-account` 及 `curl -fsS https://caiweialevel.cn/api/account/health`。
 
