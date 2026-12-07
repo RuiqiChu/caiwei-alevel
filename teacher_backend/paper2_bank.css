@@ -2,7 +2,8 @@
 .paper2-bank [hidden] { display: none !important; }
 .p2-toolbar, .p2-rating { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; }
 .p2-spread { justify-content: space-between; }
-.p2-toolbar select, .p2-compose-dialog input, .p2-notes textarea { padding: .55rem; border: 1px solid #9cae9f; border-radius: .45rem; font: inherit; }
+.p2-toolbar select, .p2-compose-dialog input, .p2-notes textarea, .p2-self-score input { padding: .55rem; border: 1px solid #9cae9f; border-radius: .45rem; font: inherit; }
+.p2-self-score input { width: 5.5rem; }
 .p2-toolbar select { max-width: min(100%, 22rem); }
 .p2-list { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr)); gap: .55rem; margin: 1rem 0; }
 .p2-list button { text-align: left; padding: .7rem .8rem; border: 1px solid #bacbbd; border-radius: .5rem; background: #f9fcf9; color: #203a32; font: inherit; cursor: pointer; }

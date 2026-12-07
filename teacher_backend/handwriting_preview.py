@@ -1,6 +1,8 @@
 """Grade the local Paper 2 pilot using the verified SQLite marking points."""
 
 from base64 import b64encode
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from http.client import IncompleteRead
 import json
@@ -20,17 +22,19 @@ from paper2_marks import apply_verified_rules
 @dataclass(frozen=True)
 class Provider:
     name: str
+    label: str
     key_variable: str
     model: str
     endpoint: str
 
 
 PROVIDERS = {
-    'siliconflow': Provider('硅基流动', 'SILICONFLOW_API_KEY', 'Qwen/Qwen3.5-4B',
+    'siliconflow': Provider('硅基流动', '千问批改（稳定低参数）', 'SILICONFLOW_API_KEY', 'Qwen/Qwen3.5-4B',
                             'https://api.siliconflow.cn/v1/chat/completions'),
-    'zhipu': Provider('智谱 AI', 'ZHIPU_API_KEY', 'glm-4.6v-flash',
+    'zhipu': Provider('智谱 AI', '智谱批改（不稳定高参数）', 'ZHIPU_API_KEY', 'glm-4.6v-flash',
                       'https://open.bigmodel.cn/api/paas/v4/chat/completions'),
 }
+REQUEST_PROVIDER = ContextVar('grading_provider', default=None)
 PAGE_PATH = '/handwriting-preview.js'
 GRADE_PATH = '/api/handwriting-preview/grade'
 MAX_IMAGE_BYTES = 768 * 1024
@@ -44,11 +48,37 @@ class GradeError(ValueError):
         self.status = status
 
 
-def grading_provider():
-    name = environ.get('GRADING_PROVIDER', 'siliconflow').strip().lower()
+def grading_provider_id():
+    name = REQUEST_PROVIDER.get()
+    if name is None:
+        name = environ.get('GRADING_PROVIDER', 'siliconflow').strip().lower()
     if name not in PROVIDERS:
         raise ValueError('Unsupported GRADING_PROVIDER.')
-    return PROVIDERS[name]
+    return name
+
+
+def grading_provider():
+    return PROVIDERS[grading_provider_id()]
+
+
+@contextmanager
+def use_grading_provider(name):
+    if name is not None and name not in PROVIDERS:
+        raise GradeError(400, '请从题库提供的 AI 批改模型中选择。')
+    token = REQUEST_PROVIDER.set(name)
+    try:
+        yield
+    finally:
+        REQUEST_PROVIDER.reset(token)
+
+
+def grading_options():
+    options = []
+    for name, provider in PROVIDERS.items():
+        with use_grading_provider(name):
+            options.append({'id': name, 'label': provider.label, 'name': provider.name,
+                            'available': bool(configured_key())})
+    return options
 
 
 def configured_key():

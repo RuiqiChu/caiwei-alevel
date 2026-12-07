@@ -3,7 +3,7 @@
     <label>年份 <select id="p2-year"><option value="">全部</option></select></label>
     <label>主考点 <select id="p2-topic"><option value="">全部</option></select></label>
     <label>题目 <select id="p2-collection">
-      <option value="">全部</option><option value="favorite">收藏</option><option value="note">有笔记</option>
+      <option value="">全部</option><option value="wrong">错题本</option><option value="favorite">收藏</option><option value="note">有笔记</option>
     </select></label>
     <button id="p2-random" type="button" class="secondary-button">随机下一题</button>
     <button id="p2-compose" type="button" class="primary-button">随机组卷</button>
@@ -22,7 +22,7 @@
   <dialog id="p2-compose-dialog" class="p2-compose-dialog">
     <form id="p2-quotas">
       <div class="p2-toolbar p2-spread"><h2>按考点随机组卷</h2><button type="button" id="p2-close-compose" class="text-button">关闭</button></div>
-      <p>按完整大题抽取。当前年份与收藏筛选适用于组卷。</p>
+      <p>按完整大题抽取。当前年份与题目筛选适用于组卷。</p>
       <div id="p2-quota-controls"></div>
       <p id="p2-quota-error" role="status"></p>
       <button class="primary-button" type="submit">生成题卷</button>

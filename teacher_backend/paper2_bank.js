@@ -51,6 +51,9 @@
   let accountRole;
   let embedToken = '';
   let authWindow;
+  let preferredProvider;
+  let refreshEmbedGrade;
+  const gradingOptions = request(api + 'grading-options').then(({providers}) => providers).catch(() => []);
   const session = embedded ? Promise.resolve({}) :
     fetch('/api/account/session').then(response => response.json()).catch(() => ({}));
 
@@ -60,8 +63,7 @@
         || typeof event.data.token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(event.data.token)) return;
     embedToken = event.data.token;
     authWindow = null;
-    const grade = $('p4-embed-grade');
-    if (grade) grade.textContent = 'AI 批改';
+    refreshEmbedGrade?.();
   });
 
   function element(tag, text, attributes = {}) {
@@ -89,6 +91,11 @@
     }
   }
 
+  function practiceMark(id) {
+    try { return JSON.parse(storage('mark', id)) || {}; }
+    catch { return {}; }
+  }
+
   async function request(path, options) {
     const response = await fetch(path, options);
     const payload = await response.json();
@@ -102,7 +109,8 @@
     const collection = $('p2-collection').value;
     return catalogue.filter(row => (!year || row.year === Number(year))
       && (!withTopic || !topic || (row.topic || 'review') === topic)
-      && (!collection || storage(collection, row.id) !== null));
+      && (!collection || (collection === 'wrong' ? practiceMark(row.id).wrong === true
+        : storage(collection, row.id) !== null)));
   }
 
   function allVisible() {
@@ -143,6 +151,7 @@
   function showList() {
     renderVersion += 1;
     selected = null;
+    refreshEmbedGrade = null;
     setQuestionAddress(null);
     viewer.hidden = true;
     $('p2-listing').hidden = false;
@@ -437,7 +446,7 @@
         return false;
       });
     }
-    function submission(marked) {
+    function submission(marked, provider) {
       const sheets = marked.map(({page, image, canvas}) => {
         const paper = document.createElement('canvas');
         const maxEncoded = (768 * 1024 / 3) * 4;
@@ -457,7 +466,8 @@
       });
       const headers = {'Content-Type': 'application/json'};
       if (embedded) headers.Authorization = 'Bearer ' + embedToken;
-      return request((embedded ? embedApi : api) + 'grade?id=' + question.id, {
+      const params = new URLSearchParams({id: question.id, provider});
+      return request((embedded ? embedApi : api) + 'grade?' + params, {
         method: 'POST', headers, body: JSON.stringify({pages: sheets}),
       });
     }
@@ -467,6 +477,10 @@
   function feedback(result) {
     const panel = element('div', '', {class: 'p2-feedback'});
     panel.append(element('h3', result.needs_review ? 'AI 批改 · 有笔迹需复核' : `AI 批改 · ${result.score} / ${result.maximum} 分`));
+    if (result.provider) gradingOptions.then(providers => {
+      const label = providers.find(provider => provider.id === result.provider)?.label;
+      if (label) panel.children[0].after(element('p', label, {class: 'p2-caption'}));
+    });
     if (result.review_reason) panel.append(element('p', result.review_reason));
     for (const part of result.parts) {
       const score = part.needs_review ? '待复核' : `${part.score} / ${part.maximum} 分`;
@@ -478,7 +492,7 @@
     return panel;
   }
 
-  async function showSolution(question, target, draft) {
+  async function showSolution(question, target, draft, manualScore) {
     if (!draft.solution) draft.solution = await request(`${api}solution?id=${question.id}`);
     if (selected?.id !== question.id) return;
     const solution = draft.solution;
@@ -499,6 +513,40 @@
       part.append(element('h4', row.label), element('p', row.text));
       target.append(part);
     }
+    target.append(manualScore);
+  }
+
+  function selfAssessment(question, updateMark, completeProgress) {
+    const section = element('section', '', {class: 'p2-self-score'});
+    const form = element('form', '', {class: 'p2-toolbar'});
+    const label = element('label', '本题得分 ');
+    const input = element('input', '', {type: 'number', min: '0', max: question.marks, step: '1', required: ''});
+    const message = element('p', '', {role: 'status'});
+    const save = element('button', '保存自评分', {type: 'submit', class: 'secondary-button'});
+    const previous = practiceMark(question.id).selfScore;
+    if (Number.isInteger(previous) && previous >= 0 && previous <= question.marks) {
+      input.value = String(previous);
+      message.textContent = `已保存 ${previous} / ${question.marks} 分。`;
+    }
+    label.append(input);
+    form.append(label, element('span', `/ ${question.marks} 分`), save);
+    form.addEventListener('submit', async event => {
+      event.preventDefault();
+      const score = input.valueAsNumber;
+      if (!input.checkValidity() || !Number.isInteger(score)) { input.reportValidity(); return; }
+      if (!updateMark({selfScore: score, wrong: score < question.marks})) {
+        message.textContent = '浏览器无法保存自评分。';
+        return;
+      }
+      const saved = `已保存 ${score} / ${question.marks} 分。`;
+      message.textContent = saved;
+      save.disabled = true;
+      try { await completeProgress(); }
+      catch (error) { message.textContent = `${saved}${error.message}`; }
+      finally { save.disabled = false; }
+    });
+    section.append(element('h3', '自助评分'), form, message);
+    return section;
   }
 
   function notesAndDifficulty(question) {
@@ -557,7 +605,21 @@
       favorite.setAttribute('aria-pressed', String(saved));
     }
     updateFavorite();
-    navigation.append(button(paper ? '返回试卷' : '返回题库', showList), favorite);
+    const wrong = button('', () => {
+      if (!updateMark({wrong: practiceMark(question.id).wrong !== true})) status.textContent = '浏览器无法保存错题。';
+    });
+    function paintWrong() {
+      const marked = practiceMark(question.id).wrong === true;
+      wrong.textContent = marked ? '移出错题本' : '加入错题本';
+      wrong.setAttribute('aria-pressed', String(marked));
+    }
+    function updateMark(fields) {
+      const saved = storage('mark', question.id, JSON.stringify({...practiceMark(question.id), ...fields}));
+      paintWrong();
+      return saved;
+    }
+    paintWrong();
+    navigation.append(button(paper ? '返回试卷' : '返回题库', showList), favorite, wrong);
     if (paper) {
       const index = paper.findIndex(row => row.id === question.id);
       if (index > 0) navigation.append(button('试卷上一题', () => openQuestion(paper[index - 1])));
@@ -571,61 +633,95 @@
     const actions = element('div', '', {class: 'p2-toolbar'});
     const message = element('p', '', {role: 'status'});
     const solution = element('section', '', {class: 'p2-solution', 'aria-label': '批改与评分标准'});
+    async function completeProgress() {
+      if (!syncProgress || completed.has(question.id)) return false;
+      await request(`${api}complete?id=${question.id}`, {method: 'POST'});
+      completed.add(question.id);
+      return true;
+    }
+    const manualScore = selfAssessment(question, updateMark, completeProgress);
     const reveal = button('完成作答，查看评分标准', async () => {
       try {
-        await showSolution(question, solution, draft);
-        if (syncProgress && worksheet.markedBoards().length && !completed.has(question.id)) {
-          await request(`${api}complete?id=${question.id}`, {method: 'POST'});
-          completed.add(question.id);
-          message.textContent = '作答进度已同步。';
-        }
+        await showSolution(question, solution, draft, manualScore);
+        if (worksheet.markedBoards().length && await completeProgress()) message.textContent = '作答进度已同步。';
       } catch (error) { message.textContent = error.message; }
     });
     if (question.gradable && !canGrade) {
       actions.append(element('a', '登录后使用 AI 批改', {href: '/?account=login', class: 'secondary-button'}));
     }
     if (question.gradable && canGrade) {
-      const grade = button(embedded && !embedToken ? '教师授权 AI 批改' : 'AI 批改', async () => {
+      const label = element('label', 'AI 批改模型 ');
+      const choice = element('select', '', {disabled: ''});
+      const disclosure = element('p', '正在获取 AI 批改模型…');
+      const resultNote = syncProgress ? '课堂账号同步得分与评语。' : (syncEnabled || embedded ? '教师试批结果显示在当前页面。' : '');
+      let providers = [];
+      let loading = true;
+      let sending = false;
+      const selectedModel = () => providers.find(provider => provider.id === choice.value);
+      const grade = button('AI 批改', async () => {
         if (embedded && !embedToken) {
           authWindow = window.open('/pages/physics-igcse-paper-4-github-auth.html', 'caiwei-paper4-auth', 'popup');
           if (!authWindow) message.textContent = '请允许弹出授权窗口后重试。';
           return;
         }
+        const model = selectedModel();
+        if (!model?.available) return;
         const marked = worksheet.markedBoards();
         if (!marked.length) { message.textContent = '请先在原卷上作答。'; return; }
-        grade.disabled = true;
+        sending = true;
+        paintGrade();
         message.textContent = '正在识别手写答案并按评分标准批改…';
         try {
-          draft.result = await worksheet.submission(marked);
+          draft.result = await worksheet.submission(marked, model.id);
+          const {score, needs_review: needsReview} = draft.result;
+          const saved = needsReview || !Number.isInteger(score) || updateMark({wrong: score < question.marks});
           if (syncProgress) completed.add(question.id);
-          await showSolution(question, solution, draft);
-          message.textContent = '';
+          await showSolution(question, solution, draft, manualScore);
+          message.textContent = saved ? '' : '浏览器无法保存错题。';
         } catch (error) {
-          if (embedded && error.status === 401) {
-            embedToken = '';
-            grade.textContent = '教师授权 AI 批改';
-          }
+          if (embedded && error.status === 401) embedToken = '';
           message.textContent = error.message;
         }
-        finally { grade.disabled = false; }
+        finally { sending = false; paintGrade(); }
       }, 'primary-button');
-      if (embedded) grade.id = 'p4-embed-grade';
-      actions.append(grade);
-      if (syncEnabled || embedded) {
-        const resultNote = syncProgress ? '课堂账号同步得分与评语。' : '教师试批结果显示在当前页面。';
-        const provider = bankRoot.dataset.gradingProvider || 'AI 批改服务';
-        answer.append(element('p', `AI 批改会将写过的原卷页面和笔迹发送给${provider}。` + resultNote));
+      function paintGrade() {
+        const authorize = embedded && !embedToken;
+        const provider = selectedModel();
+        grade.textContent = authorize ? '教师授权 AI 批改' : 'AI 批改';
+        grade.disabled = sending || (!authorize && !provider?.available);
+        choice.disabled = loading || sending;
+        disclosure.textContent = loading ? '正在获取 AI 批改模型…' : provider?.available
+          ? `AI 批改会将写过的原卷页面和笔迹发送给${provider.name}。${resultNote}`
+          : '当前没有可用的 AI 批改模型。';
       }
+      if (embedded) refreshEmbedGrade = paintGrade;
+      label.append(choice);
+      actions.append(label, grade);
+      answer.append(disclosure);
+      choice.addEventListener('change', () => { preferredProvider = choice.value; paintGrade(); });
+      paintGrade();
+      gradingOptions.then(options => {
+        providers = options;
+        for (const provider of providers) {
+          const option = element('option', provider.label, {value: provider.id});
+          option.disabled = !provider.available;
+          choice.append(option);
+        }
+        choice.value = providers.find(provider => provider.available && provider.id === preferredProvider)?.id
+          ?? providers.find(provider => provider.available)?.id ?? providers[0]?.id ?? '';
+        loading = false;
+        paintGrade();
+      });
     }
     actions.append(reveal);
     answer.append(actions, message, solution);
     viewer.replaceChildren(navigation, element('h2', `${title(question)} · ${question.marks} 分`),
       element('p', question.qp_file, {class: 'p2-caption'}), worksheet.section, answer, notesAndDifficulty(question));
-    if (draft.solution) showSolution(question, solution, draft);
+    if (draft.solution) showSolution(question, solution, draft, manualScore);
     else if (syncProgress && completed.has(question.id)) {
       request(`${api}progress?id=${question.id}`).then(saved => {
         draft.result = saved.result;
-        return showSolution(question, solution, draft);
+        return showSolution(question, solution, draft, manualScore);
       }).catch(error => { message.textContent = error.message; });
     }
   }

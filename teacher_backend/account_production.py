@@ -34,7 +34,7 @@ PAPER4_EMBED_API = '/api/account/paper4-github/'
 PAPER4_TICKET_SECONDS = 3600
 
 
-def paper4_embed_assets(provider):
+def paper4_embed_assets():
     def page(title, content):
         return 'text/html; charset=utf-8', f'''<!doctype html>
 <html lang="zh-CN">
@@ -50,8 +50,7 @@ def paper4_embed_assets(provider):
 </html>'''.encode('utf-8')
 
     worksheet = preview.written_template(paper2_bank.PAPER4, sync_progress=False)
-    worksheet = worksheet.replace('id="paper2-bank"',
-                                  f'id="paper2-bank" data-paper4-embed data-grading-provider="{provider}"', 1)
+    worksheet = worksheet.replace('id="paper2-bank"', 'id="paper2-bank" data-paper4-embed', 1)
     auth = '''<header><a href="/">采薇alevel课堂</a></header>
 <main>
 <h1>授权 Paper 4 批改</h1>
@@ -159,15 +158,8 @@ def production_assets(site, pilot, workspace, bank, paper4=None, *, maths=()):
             continue
         if path not in assets:
             assets[path] = ('text/html; charset=utf-8', page.read_bytes())
-    provider = handwriting.grading_provider().name
-    for written in (bank, paper4, *maths):
-        if written and written.spec.page in assets:
-            path = written.spec.page
-            mime, body = assets[path]
-            assets[path] = mime, body.replace(b'id="paper2-bank"',
-                f'id="paper2-bank" data-grading-provider="{provider}"'.encode('utf-8'), 1)
     if paper4:
-        embedded, authorization = paper4_embed_assets(provider)
+        embedded, authorization = paper4_embed_assets()
         assets[PAPER4_AUTH_PAGE] = authorization
     add_account_ui(assets, maths=[bank.spec for bank in maths if bank.spec.page in assets])
     if paper4:
@@ -352,7 +344,7 @@ class ProductionHandler(preview.PreviewHandler):
                                     'paper4': bool(self.server.written_ids.get(paper2_bank.PAPER4.bank_id)),
                                     'mathsPaper1': bool(self.server.written_ids.get('9709-paper1')),
                                     'mathsPaper3': bool(self.server.written_ids.get('9709-paper3')),
-                                    'grading': bool(handwriting.configured_key()),
+                                    'grading': any(provider['available'] for provider in handwriting.grading_options()),
                                     'gradingModel': handwriting.grading_provider().model})
         for bank in self.server.written_banks:
             if request.path == bank.spec.api + 'progress':
@@ -471,8 +463,6 @@ class ProductionHandler(preview.PreviewHandler):
             account = embedded_account or self.require_role('student', 'teacher')
         except preview.RequestError as error:
             return self.reject_grade(error.status, str(error))
-        if not handwriting.configured_key():
-            return self.reject_grade(503, 'AI 批改服务暂不可用。')
         if not self.server.grade_gate.acquire(blocking=False):
             return self.reject_grade(429, '正在批改另一份答案，请稍后再试。')
         try:

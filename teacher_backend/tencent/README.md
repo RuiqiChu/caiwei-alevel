@@ -16,7 +16,7 @@ GitHub Pages 的 Paper 4 入口嵌入正式站提供的练习页面。教师在�
 sudo bash install.sh <部署包路径> <版本标识>
 ```
 
-智谱批改使用 `glm-4.6v-flash`。在服务器的 `/etc/caiwei-account/zhipu.env` 写入 `GRADING_PROVIDER=zhipu` 和 `ZHIPU_API_KEY=...`，设为 root 所有、权限 `0600`。更新服务单元后执行 `systemctl daemon-reload`，再重启 `caiwei-account.service`。健康接口的 `gradingModel` 返回当前模型。默认配置使用 `/etc/caiwei-account/environment` 中的 `SILICONFLOW_API_KEY`，可用于手动回退。
+问答题页面可选千问 `Qwen/Qwen3.5-4B` 和智谱 `glm-4.6v-flash`。将 `SILICONFLOW_API_KEY` 保存在 `/etc/caiwei-account/environment`，将 `ZHIPU_API_KEY` 保存在 `/etc/caiwei-account/zhipu.env`，均设为 root 所有、权限 `0600`。首次更新服务单元后执行 `systemctl daemon-reload`，再重启 `caiwei-account.service`。题库的 `grading-options` 接口只返回两个选项和配置状态。`GRADING_PROVIDER` 仍指定旧接口未传模型时的默认值。
 
 应用由独立的 `caiwei-account` 用户运行。学生账号、作答、日历、学习计划和 Paper 2 批改记录保存在 `/var/lib/caiwei-account/accounts.sqlite`。批改结果保留分数和评语，答题图片用于当次模型识别。测试账号数据库与正式数据库分开。
 

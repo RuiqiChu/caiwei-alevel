@@ -144,6 +144,8 @@ def bank_response(handler, path, query, bank=None):
     api = bank.spec.api
     if path == api + 'catalogue':
         return handler.reply(200, bank.catalogue())
+    if path == api + 'grading-options':
+        return handler.reply(200, {'providers': handwriting.grading_options()})
     if path.startswith(bank.spec.image):
         image = bank.image(path)
         if image is not None:
@@ -186,7 +188,8 @@ def review_response(handler, path, query, spec, bank):
 def grade_request(handler, query, *, bank=None, before=None, after=None):
     try:
         bank = bank or handler.server.paper2_bank
-        question = bank.question(parse_qs(query).get('id', [''])[0]) if bank else None
+        params = parse_qs(query, keep_blank_values=True)
+        question = bank.question(params.get('id', [''])[0]) if bank else None
         if question is None:
             raise handwriting.GradeError(404, '找不到该题目。')
         if not question['gradable']:
@@ -201,21 +204,28 @@ def grade_request(handler, query, *, bank=None, before=None, after=None):
                       validate_sheets(payload, len(question['parts'])))
         except (ValueError, TypeError, UnicodeError):
             raise handwriting.GradeError(400, '答题图片或小问格式无效。') from None
-        if before:
-            before()
-        pilot = handler.server.paper2 if question['id'] == SEED else None
-        if on_paper:
-            if bank.spec in MATHS:
-                question['maths_ms_images'] = [
-                    (page, bank.image(url)) for page, url in zip(question.get('ms_image_pages', ()), question['ms_images'])
-                ]
-            evaluation = grade_on_paper(question, sheets, pilot)
-        elif pilot:
-            if len(sheets) != 1 or sheets[0][0] != list(range(4)):
-                raise handwriting.GradeError(400, '试点题需要按顺序提交四个答题区。')
-            evaluation = handwriting.grade(sheets[0][1], pilot, {index + 1 for index in sheets[0][2]})
-        else:
-            evaluation = grade_question(question, sheets)
+        providers = params.get('provider', [None])
+        if len(providers) != 1:
+            raise handwriting.GradeError(400, '一次只能选择一个 AI 批改模型。')
+        with handwriting.use_grading_provider(providers[0]):
+            if not handwriting.configured_key():
+                raise handwriting.GradeError(503, f'{handwriting.grading_provider().name}批改暂不可用。')
+            if before:
+                before()
+            pilot = handler.server.paper2 if question['id'] == SEED else None
+            if on_paper:
+                if bank.spec in MATHS:
+                    question['maths_ms_images'] = [
+                        (page, bank.image(url)) for page, url in zip(question.get('ms_image_pages', ()), question['ms_images'])
+                    ]
+                evaluation = grade_on_paper(question, sheets, pilot)
+            elif pilot:
+                if len(sheets) != 1 or sheets[0][0] != list(range(4)):
+                    raise handwriting.GradeError(400, '试点题需要按顺序提交四个答题区。')
+                evaluation = handwriting.grade(sheets[0][1], pilot, {index + 1 for index in sheets[0][2]})
+            else:
+                evaluation = grade_question(question, sheets)
+            evaluation['provider'] = handwriting.grading_provider_id()
         if after:
             after(question['id'], evaluation)
         return handler.reply(200, evaluation)
