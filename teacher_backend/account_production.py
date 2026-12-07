@@ -27,6 +27,40 @@ import paper2_bank
 import paper2_preview
 
 
+GITHUB_PAGES_ORIGIN = 'https://ruiqichu.github.io'
+PAPER4_EMBED_PAGE = '/pages/physics-igcse-paper-4-github.html'
+PAPER4_AUTH_PAGE = '/pages/physics-igcse-paper-4-github-auth.html'
+PAPER4_EMBED_API = '/api/account/paper4-github/'
+PAPER4_TICKET_SECONDS = 3600
+
+
+def paper4_embed_assets(provider):
+    def page(title, content):
+        return 'text/html; charset=utf-8', f'''<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>{title} · 采薇alevel课堂</title>
+<link rel="stylesheet" href="/style.css">
+<link rel="stylesheet" href="/paper2-bank.css">
+<script src="/paper2-bank.js" defer></script>
+</head>
+<body>{content}</body>
+</html>'''.encode('utf-8')
+
+    worksheet = preview.written_template(paper2_bank.PAPER4, sync_progress=False)
+    worksheet = worksheet.replace('id="paper2-bank"',
+                                  f'id="paper2-bank" data-paper4-embed data-grading-provider="{provider}"', 1)
+    auth = '''<header><a href="/">采薇alevel课堂</a></header>
+<main>
+<h1>授权 Paper 4 批改</h1>
+<button type="button" class="primary-button" id="p4-embed-authorize">授权此 GitHub Pages 答题页</button>
+<p id="p4-embed-auth-status" role="status"></p>
+</main>'''
+    return page('IGCSE Physics Paper 4', f'<main>{worksheet}</main>'), page('教师批改授权', auth)
+
+
 class ProductionStore(preview.AccountStore):
     def __init__(self, database):
         super().__init__(database)
@@ -132,7 +166,12 @@ def production_assets(site, pilot, workspace, bank, paper4=None, *, maths=()):
             mime, body = assets[path]
             assets[path] = mime, body.replace(b'id="paper2-bank"',
                 f'id="paper2-bank" data-grading-provider="{provider}"'.encode('utf-8'), 1)
+    if paper4:
+        embedded, authorization = paper4_embed_assets(provider)
+        assets[PAPER4_AUTH_PAGE] = authorization
     add_account_ui(assets, maths=[bank.spec for bank in maths if bank.spec.page in assets])
+    if paper4:
+        assets[PAPER4_EMBED_PAGE] = embedded
     return assets
 
 
@@ -197,6 +236,7 @@ class ProductionServer(ThreadingHTTPServer):
         self.reload_lock = Lock()
         self.auth_lock = Lock()
         self.auth_attempts = deque()
+        self.paper4_tickets = {}
         self.grade_gate = BoundedSemaphore(1)
         self.request_slots = BoundedSemaphore(24)
         self.paper2 = paper2_preview.load_question(workspace)
@@ -262,6 +302,14 @@ class ProductionHandler(preview.PreviewHandler):
     def local_mutation(self):
         return self.local_host() and self.headers.get_all('Origin') == [self.server.origin]
 
+    def end_headers(self):
+        path = getattr(self, 'path', '').partition('?')[0]
+        if path == PAPER4_EMBED_PAGE:
+            self.send_header('Content-Security-Policy', f"frame-ancestors 'self' {GITHUB_PAGES_ORIGIN}")
+        elif path == PAPER4_AUTH_PAGE:
+            self.send_header('Content-Security-Policy', "frame-ancestors 'none'")
+        super().end_headers()
+
     def client_ip(self):
         try:
             return str(ip_address(self.headers.get('X-Caiwei-Client', '')))
@@ -324,6 +372,20 @@ class ProductionHandler(preview.PreviewHandler):
             return self.reply(403, {'error': '请在课堂网页内提交。'})
         self.refresh()
         request = urlsplit(self.path)
+        if self.server.paper4_bank and request.path.startswith(PAPER4_EMBED_API):
+            try:
+                if request.path == PAPER4_EMBED_API + 'authorize':
+                    return self.authorize_paper4_embed()
+                if request.path == PAPER4_EMBED_API + 'grade':
+                    account = self.paper4_embed_account()
+                    return self.grade_for_account(request.query, self.server.paper4_bank, embedded_account=account)
+            except preview.RequestError as error:
+                if request.path == PAPER4_EMBED_API + 'grade':
+                    return self.reject_grade(error.status, str(error))
+                return self.reply(error.status, {'error': str(error)})
+            except sqlite3.Error:
+                logging.exception('Paper 4 GitHub authorization failed')
+                return self.reply(503, {'error': '教师授权服务暂不可用。'})
         for bank in self.server.written_banks:
             if request.path == bank.spec.api + 'complete':
                 return self.written_progress(request.query, bank, complete=True)
@@ -334,6 +396,35 @@ class ProductionHandler(preview.PreviewHandler):
         if request.path == handwriting.GRADE_PATH:
             return self.reply(404, {'error': '请从 Paper 2 题库提交答案。'})
         return super().do_POST()
+
+    def authorize_paper4_embed(self):
+        self.require_role('teacher')
+        token = secrets.token_urlsafe(32)
+        now = time.monotonic()
+        with self.server.auth_lock:
+            tickets = self.server.paper4_tickets
+            for digest, (_, expires) in tuple(tickets.items()):
+                if expires <= now:
+                    del tickets[digest]
+            if len(tickets) >= 128:
+                del tickets[next(iter(tickets))]
+            tickets[preview.token_hash(token)] = self.current_token(), now + PAPER4_TICKET_SECONDS
+        return self.reply(200, {'token': token})
+
+    def paper4_embed_account(self):
+        scheme, _, token = self.headers.get('Authorization', '').partition(' ')
+        if scheme != 'Bearer' or not preview.TOKEN.fullmatch(token):
+            raise preview.RequestError(401, '请重新授权教师批改。')
+        digest = preview.token_hash(token)
+        with self.server.auth_lock:
+            entry = self.server.paper4_tickets.get(digest)
+            if entry and entry[1] <= time.monotonic():
+                del self.server.paper4_tickets[digest]
+                entry = None
+        account = self.server.store.session(entry[0]) if entry else None
+        if not account or account['role'] != 'teacher':
+            raise preview.RequestError(401, '请重新授权教师批改。')
+        return account
 
     def daily_progress(self, query, *, write=False):
         try:
@@ -368,20 +459,28 @@ class ProductionHandler(preview.PreviewHandler):
             logging.exception('Written practice progress unavailable')
             return self.reply(503, {'error': '进度暂时无法保存或读取。'})
 
-    def grade_for_account(self, query, bank):
+    def reject_grade(self, status, message):
+        length = self.headers.get('Content-Length', '')
+        if re.fullmatch(r'[0-9]{1,7}', length) and int(length) <= paper2_bank.MAX_REQUEST:
+            # Read the pending upload so closing the connection cannot reset the error response.
+            self.rfile.read(int(length))
+        return self.reply(status, {'error': message})
+
+    def grade_for_account(self, query, bank, *, embedded_account=None):
         try:
-            account = self.require_role('student', 'teacher')
+            account = embedded_account or self.require_role('student', 'teacher')
         except preview.RequestError as error:
-            return self.reply(error.status, {'error': str(error)})
+            return self.reject_grade(error.status, str(error))
         if not handwriting.configured_key():
-            return self.reply(503, {'error': 'AI 批改服务暂不可用。'})
+            return self.reject_grade(503, 'AI 批改服务暂不可用。')
         if not self.server.grade_gate.acquire(blocking=False):
-            return self.reply(429, {'error': '正在批改另一份答案，请稍后再试。'})
+            return self.reject_grade(429, '正在批改另一份答案，请稍后再试。')
         try:
-            save_result = partial(self.server.store.complete, account['id']) if account['role'] == 'student' else None
+            if account['role'] == 'teacher':
+                return paper2_bank.grade_request(self, query, bank=bank)
             return paper2_bank.grade_request(self, query, bank=bank,
                 before=lambda: self.server.store.reserve_grade(account['id'], self.client_ip()),
-                after=save_result)
+                after=partial(self.server.store.complete, account['id']))
         except sqlite3.Error:
             logging.exception('Written practice grading write failed')
             return self.reply(503, {'error': '批改结果暂时无法保存。'})

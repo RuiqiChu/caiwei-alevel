@@ -308,14 +308,7 @@ def validate_sync(payload, answer_key):
     return bank, cursor, rows
 
 
-def add_written_page(assets, site, spec, *, sync_progress):
-    page_path = site / spec.page.lstrip('/')
-    if not page_path.is_file():
-        return
-    page = page_path.read_text('utf-8')
-    marker = re.compile(rf'<p class="subject-availability" id="{page_path.stem}-availability">[^\n]*?</p>')
-    if len(marker.findall(page)) != 1:
-        raise ValueError(f'The published site lacks the practice placeholder for {spec.label}.')
+def written_template(spec, *, sync_progress):
     template = (HERE / 'paper2_bank.html').read_text('utf-8')
     controls = ' data-account-progress' if sync_progress else ''
     template = template.replace('id="paper2-bank"', f'id="paper2-bank"{controls} data-paper-api="{spec.api}" '
@@ -324,6 +317,18 @@ def add_written_page(assets, site, spec, *, sync_progress):
     template = '\n'.join(line for line in template.splitlines() if 'physics-as-paper-2-pilot.html' not in line)
     if spec.introduction:
         template = f'<p class="subject-availability">{spec.introduction}</p>\n' + template
+    return template
+
+
+def add_written_page(assets, site, spec, *, sync_progress):
+    page_path = site / spec.page.lstrip('/')
+    if not page_path.is_file():
+        return
+    page = page_path.read_text('utf-8')
+    marker = re.compile(rf'<p class="subject-availability" id="{page_path.stem}-availability">[^\n]*?</p>')
+    if len(marker.findall(page)) != 1:
+        raise ValueError(f'The published site lacks the practice placeholder for {spec.label}.')
+    template = written_template(spec, sync_progress=sync_progress)
     page = marker.sub(lambda _: template, page, count=1)
     page = page.replace('</head>', '  <link rel="stylesheet" href="/paper2-bank.css">\n'
                         '  <script src="/paper2-bank.js" defer></script>\n</head>', 1)

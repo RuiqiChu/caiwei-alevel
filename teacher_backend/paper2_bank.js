@@ -1,5 +1,26 @@
 (() => {
   const $ = id => document.getElementById(id);
+  const embedApi = '/api/account/paper4-github/';
+  const authorization = $('p4-embed-authorize');
+  if (authorization) {
+    authorization.addEventListener('click', async () => {
+      const status = $('p4-embed-auth-status');
+      if (!window.opener || window.opener.closed) {
+        status.textContent = '请从 GitHub Pages 的 Paper 4 答题页打开授权窗口。';
+        return;
+      }
+      authorization.disabled = true;
+      try {
+        const {token} = await request(embedApi + 'authorize', {method: 'POST'});
+        window.opener.postMessage({type: 'caiwei-paper4-authorized', token}, location.origin);
+        window.close();
+      } catch (error) {
+        status.textContent = error.status === 401 ? '请先在此窗口登录教师账号。' : error.message;
+        if (error.status === 401) $('account-open')?.click();
+      } finally { authorization.disabled = false; }
+    });
+    return;
+  }
   const status = $('p2-status');
   const list = $('p2-list');
   const viewer = $('p2-viewer');
@@ -12,7 +33,8 @@
   const pageSize = 18;
   const bankRoot = $('paper2-bank');
   const api = bankRoot.dataset.paperApi || '/api/paper2/';
-  const reviewApi = bankRoot.dataset.reviewApi;
+  const embedded = bankRoot.hasAttribute('data-paper4-embed');
+  const reviewApi = embedded ? '' : bankRoot.dataset.reviewApi;
   const subjectCode = bankRoot.dataset.subjectCode || '9702';
   const syncEnabled = bankRoot.hasAttribute('data-account-progress');
   const prefix = 'caiwei-physics:practice:';
@@ -27,7 +49,20 @@
   const drafts = new Map();
   const completed = new Set();
   let accountRole;
-  const session = fetch('/api/account/session').then(response => response.json()).catch(() => ({}));
+  let embedToken = '';
+  let authWindow;
+  const session = embedded ? Promise.resolve({}) :
+    fetch('/api/account/session').then(response => response.json()).catch(() => ({}));
+
+  if (embedded) window.addEventListener('message', event => {
+    if (event.origin !== location.origin || event.source !== authWindow
+        || event.data?.type !== 'caiwei-paper4-authorized'
+        || typeof event.data.token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(event.data.token)) return;
+    embedToken = event.data.token;
+    authWindow = null;
+    const grade = $('p4-embed-grade');
+    if (grade) grade.textContent = 'AI 批改';
+  });
 
   function element(tag, text, attributes = {}) {
     const node = document.createElement(tag);
@@ -57,7 +92,7 @@
   async function request(path, options) {
     const response = await fetch(path, options);
     const payload = await response.json();
-    if (!response.ok) throw new Error(payload.error || '本地题库暂时无法读取。');
+    if (!response.ok) throw Object.assign(new Error(payload.error || '本地题库暂时无法读取。'), {status: response.status});
     return payload;
   }
 
@@ -420,8 +455,10 @@
         }
         throw new Error('该原卷页压缩后仍超出批改图片大小，请查看官方评分标准。');
       });
-      return request(api + 'grade?id=' + question.id, {
-        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({pages: sheets}),
+      const headers = {'Content-Type': 'application/json'};
+      if (embedded) headers.Authorization = 'Bearer ' + embedToken;
+      return request((embedded ? embedApi : api) + 'grade?id=' + question.id, {
+        method: 'POST', headers, body: JSON.stringify({pages: sheets}),
       });
     }
     return {section, markedBoards, submission};
@@ -548,7 +585,12 @@
       actions.append(element('a', '登录后使用 AI 批改', {href: '/?account=login', class: 'secondary-button'}));
     }
     if (question.gradable && canGrade) {
-      const grade = button('AI 批改', async () => {
+      const grade = button(embedded && !embedToken ? '教师授权 AI 批改' : 'AI 批改', async () => {
+        if (embedded && !embedToken) {
+          authWindow = window.open('/pages/physics-igcse-paper-4-github-auth.html', 'caiwei-paper4-auth', 'popup');
+          if (!authWindow) message.textContent = '请允许弹出授权窗口后重试。';
+          return;
+        }
         const marked = worksheet.markedBoards();
         if (!marked.length) { message.textContent = '请先在原卷上作答。'; return; }
         grade.disabled = true;
@@ -558,11 +600,18 @@
           if (syncProgress) completed.add(question.id);
           await showSolution(question, solution, draft);
           message.textContent = '';
-        } catch (error) { message.textContent = error.message; }
+        } catch (error) {
+          if (embedded && error.status === 401) {
+            embedToken = '';
+            grade.textContent = '教师授权 AI 批改';
+          }
+          message.textContent = error.message;
+        }
         finally { grade.disabled = false; }
       }, 'primary-button');
+      if (embedded) grade.id = 'p4-embed-grade';
       actions.append(grade);
-      if (syncEnabled) {
+      if (syncEnabled || embedded) {
         const resultNote = syncProgress ? '课堂账号同步得分与评语。' : '教师试批结果显示在当前页面。';
         const provider = bankRoot.dataset.gradingProvider || 'AI 批改服务';
         answer.append(element('p', `AI 批改会将写过的原卷页面和笔迹发送给${provider}。` + resultNote));
