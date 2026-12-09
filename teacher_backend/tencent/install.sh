@@ -21,6 +21,11 @@ tar -xzf "$bundle" -C "$target" --no-same-owner --no-same-permissions
 chmod -R a+rX "$target"
 paper4=0
 if [[ -f "$target/data/working/pilots/0625_p4/bank.sqlite" ]]; then paper4=1; fi
+physics_a2_paper4=0
+if [[ -f "$target/data/working/pilots/9702_p4/bank.sqlite" ]]; then
+    physics_a2_paper4=1
+    test -f "$site/pages/physics-a2-paper-4.html"
+fi
 maths=0
 if [[ -f "$target/data/working/pilots/9709_p1/bank.sqlite" || -f "$target/data/working/pilots/9709_p3/bank.sqlite" ]]; then
     maths=1
@@ -82,7 +87,7 @@ mv -Tf "$base/.next" "$base/current"
 systemctl daemon-reload
 systemctl restart caiwei-account.service
 verify_health() {
-    python3 -c 'import json,sys; h=json.load(sys.stdin); assert h["ready"] and h["paper2"] and h["grading"] and (sys.argv[1] == "0" or h["paper4"]) and (sys.argv[2] == "0" or (h["mathsPaper1"] and h["mathsPaper3"])); print(h)' "$paper4" "$maths"
+    python3 -c 'import json,sys; h=json.load(sys.stdin); assert h["ready"] and h["paper2"] and h["grading"] and (sys.argv[1] == "0" or h["paper4"]) and (sys.argv[2] == "0" or (h["mathsPaper1"] and h["mathsPaper3"])) and (sys.argv[3] == "0" or h["physicsA2Paper4"]); print(h)' "$paper4" "$maths" "$physics_a2_paper4"
 }
 curl -fsS --retry 14 --retry-connrefused --retry-delay 1 -H 'Host: caiweialevel.cn' http://127.0.0.1:18991/api/account/health | verify_health
 

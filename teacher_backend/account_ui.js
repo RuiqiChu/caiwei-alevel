@@ -67,6 +67,7 @@ function bindTeacherRankings(){
       link.textContent=item.questionId;
       const writtenPage={
         '9702-as-paper2':'/pages/physics-as-paper-2.html',
+        '9702-a2-paper4':'/pages/physics-a2-paper-4.html',
         '0625-paper4':'/pages/physics-igcse-paper-4.html',
         '9709-paper1':'/pages/maths-as-paper-1.html',
         '9709-paper3':'/pages/maths-as-paper-3.html',

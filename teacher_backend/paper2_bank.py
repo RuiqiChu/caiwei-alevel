@@ -42,6 +42,10 @@ PAPER4 = BankSpec('0625-paper4', '0625_p4', '/api/paper4/', '/paper4/bank-image/
                   '/pages/physics-igcse-paper-4.html', 'Cambridge IGCSE Physics 0625 Paper 4',
                   'IGCSE Physics Paper 4', '0625', re.compile(r'0625-20\d{2}-(?:FM|MJ|ON)-4[1-3]-Q\d{2}'),
                   '/api/account/paper4-review/')
+A2_PHYSICS_PAPER4 = BankSpec(
+    '9702-a2-paper4', '9702_p4', '/api/physics-a2-paper4/', '/physics/a2/paper4/image/',
+    '/pages/physics-a2-paper-4.html', 'Cambridge A Level Physics 9702 Paper 4', 'A2 Physics Paper 4',
+    '9702', re.compile(r'9702-20\d{2}-(?:FM|MJ|ON)-4[1-4]-Q\d{2,}'), '/api/account/physics-a2-paper4-review/')
 MATHS_P1_ID = re.compile(r'9709-20\d{2}-(?:FM|MJ|ON)-1[1235]-Q\d{2}')
 MATHS_P3_ID = re.compile(r'9709-20\d{2}-(?:FM|MJ|ON)-(?:1[1235]|3[123])-Q\d{2}')
 MATHS = (
@@ -52,6 +56,7 @@ MATHS = (
              'Cambridge A Level Mathematics 9709 Pure Mathematics 3', 'Pure Mathematics 3', '9709', MATHS_P3_ID,
              '/api/account/maths-p3-review/', 'A2 Pure Mathematics 3 历年真题。归入 Topic 3.7 的旧卷向量题保留原 Paper 1 出处。'),
 )
+EXTRA_WRITTEN_BANKS = (*MATHS, A2_PHYSICS_PAPER4)
 
 
 class Paper2Bank:

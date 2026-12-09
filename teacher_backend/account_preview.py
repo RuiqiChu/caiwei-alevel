@@ -337,7 +337,7 @@ def add_written_page(assets, site, spec, *, sync_progress):
     assets['/paper2-bank.js'] = 'text/javascript; charset=utf-8', (HERE / 'paper2_bank.js').read_bytes()
 
 
-def preview_assets(site, paper2=None, paper2_workspace=None, bank=None, *, paper4=None, maths=(), standalone_account_ui=False):
+def preview_assets(site, paper2=None, paper2_workspace=None, bank=None, *, paper4=None, extra_banks=(), standalone_account_ui=False):
     def replace_once(source, before, after):
         if source.count(before) != 1:
             raise ValueError(f'The account preview template differs from the release: {before}')
@@ -407,7 +407,7 @@ def preview_assets(site, paper2=None, paper2_workspace=None, bank=None, *, paper
                 assets[paper2_preview.PAGE_URL] = ('text/html; charset=utf-8', page.encode('utf-8'))
                 assets['/paper2-bank.css'] = ('text/css; charset=utf-8', (HERE / 'paper2_bank.css').read_bytes())
                 assets['/paper2-bank.js'] = ('text/javascript; charset=utf-8', (HERE / 'paper2_bank.js').read_bytes())
-    for written in (paper4, *maths):
+    for written in (paper4, *extra_banks):
         if written:
             add_written_page(assets, site, written.spec, sync_progress=standalone_account_ui)
     if not standalone_account_ui:
@@ -517,7 +517,7 @@ class PreviewHandler(SimpleHTTPRequestHandler):
         path = request.path
         try:
             written = {bank.spec: bank for bank in self.written_banks()}
-            for spec in (paper2_bank.PAPER4, *paper2_bank.MATHS):
+            for spec in (paper2_bank.PAPER4, *paper2_bank.EXTRA_WRITTEN_BANKS):
                 if path.startswith(spec.review_api):
                     return paper2_bank.review_response(self, path, request.query, spec, written.get(spec))
                 if spec in written and path.startswith((spec.api, spec.image)):
@@ -678,8 +678,9 @@ def main():
         parser.error('The selected workspace does not contain a built Paper 2 pilot')
     bank = None if args.paper2_pilot_only else paper2_bank.open_bank(paper2_workspace)
     paper4 = paper2_bank.open_bank(paper2_workspace, paper2_bank.PAPER4)
-    maths = tuple(item for spec in paper2_bank.MATHS if (item := paper2_bank.open_bank(paper2_workspace, spec)))
-    assets = preview_assets(site, paper2, paper2_workspace, bank, paper4=paper4, maths=maths)
+    extra_banks = tuple(item for spec in paper2_bank.EXTRA_WRITTEN_BANKS
+                        if (item := paper2_bank.open_bank(paper2_workspace, spec)))
+    assets = preview_assets(site, paper2, paper2_workspace, bank, paper4=paper4, extra_banks=extra_banks)
     with ThreadingHTTPServer(('127.0.0.1', args.port), PreviewHandler) as server:
         server.store = store
         server.site = site
@@ -687,7 +688,7 @@ def main():
         server.paper2 = paper2
         server.paper2_bank = bank
         server.paper4_bank = paper4
-        server.written_banks = tuple(item for item in (bank, paper4, *maths) if item)
+        server.written_banks = tuple(item for item in (bank, paper4, *extra_banks) if item)
         server.answer_key = answer_key
         server.question_banks = {qid: bank for bank, questions in answer_key.items() for qid in questions}
         for written in server.written_banks:
