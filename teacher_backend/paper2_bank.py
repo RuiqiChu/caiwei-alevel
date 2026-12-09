@@ -14,7 +14,7 @@ import handwriting_preview as handwriting
 API = '/api/paper2/'
 IMAGE = '/paper2/bank-image/'
 QUESTION_ID = re.compile(r'9702-20\d{2}-(?:FM|MJ|ON)-2[1-4]-Q\d{2}')
-IMAGE_FILE = re.compile(r'(?:qp|ms)-[1-9]\d?\.png')
+IMAGE_FILE = re.compile(r'(?:qp|ms)-[1-9]\d{0,2}\.png')
 SEED = '9702-2025-MJ-24-Q01'
 MAX_REQUEST = 4 * (handwriting.MAX_IMAGE_BYTES * 4 // 3 + 128)
 VISUAL_ANSWER = re.compile(r'\b(?:draw|sketch|plot|shade)\b|\b(?:complete|mark|label)\b[^.\n]{0,110}'
@@ -48,6 +48,7 @@ A2_PHYSICS_PAPER4 = BankSpec(
     '9702', re.compile(r'9702-20\d{2}-(?:FM|MJ|ON)-4[1-4]-Q\d{2,}'), '/api/account/physics-a2-paper4-review/')
 MATHS_P1_ID = re.compile(r'9709-20\d{2}-(?:FM|MJ|ON)-1[1235]-Q\d{2}')
 MATHS_P3_ID = re.compile(r'9709-20\d{2}-(?:FM|MJ|ON)-(?:1[1235]|3[123])-Q\d{2}')
+MATHS_P4_ID = re.compile(r'9709-20\d{2}-(?:FM|MJ|ON)-4[1-5]-Q\d{2}')
 MATHS = (
     BankSpec('9709-paper1', '9709_p1', '/api/maths-p1/', '/maths/p1/image/', '/pages/maths-as-paper-1.html',
              'Cambridge Mathematics 9709 Pure Mathematics 1', 'Pure Mathematics 1', '9709', MATHS_P1_ID,
@@ -55,6 +56,9 @@ MATHS = (
     BankSpec('9709-paper3', '9709_p3', '/api/maths-p3/', '/maths/p3/image/', '/pages/maths-as-paper-3.html',
              'Cambridge A Level Mathematics 9709 Pure Mathematics 3', 'Pure Mathematics 3', '9709', MATHS_P3_ID,
              '/api/account/maths-p3-review/', 'A2 Pure Mathematics 3 历年真题。归入 Topic 3.7 的旧卷向量题保留原 Paper 1 出处。'),
+    BankSpec('9709-paper4', '9709_p4', '/api/maths-p4/', '/maths/p4/image/', '/pages/maths-as-paper-4.html',
+             'Cambridge Mathematics 9709 Mechanics', 'Mechanics', '9709', MATHS_P4_ID,
+             '/api/account/maths-p4-review/', '按考点练习 Mechanics 历年真题，作答后查看官方评分标准。'),
 )
 EXTRA_WRITTEN_BANKS = (*MATHS, A2_PHYSICS_PAPER4)
 
@@ -160,8 +164,9 @@ def bank_response(handler, path, query, bank=None):
     if question and path == api + 'question':
         keys = ('id','year','season','component','number','marks','qp_file','qp_pages','qp_images','gradable')
         payload = {key: question[key] for key in keys}
-        if 'answer_space_pages' in question:
-            payload['answer_space_pages'] = question['answer_space_pages']
+        for optional in ('answer_space_pages', 'qp_page_label', 'qp_source_pages'):
+            if optional in question:
+                payload[optional] = question[optional]
         pad_sources = question['parts'] if question['gradable'] else question.get('answer_parts', question['parts'])
         payload['parts'] = [{'label': part['label'] or f'#{i + 1}', 'marks': part['marks']}
                             for i, part in enumerate(pad_sources)]

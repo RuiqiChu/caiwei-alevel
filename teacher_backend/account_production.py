@@ -347,6 +347,7 @@ class ProductionHandler(preview.PreviewHandler):
                                     'physicsA2Paper4': bool(self.server.written_ids.get(paper2_bank.A2_PHYSICS_PAPER4.bank_id)),
                                     'mathsPaper1': bool(self.server.written_ids.get('9709-paper1')),
                                     'mathsPaper3': bool(self.server.written_ids.get('9709-paper3')),
+                                    'mathsPaper4': bool(self.server.written_ids.get('9709-paper4')),
                                     'grading': any(provider['available'] for provider in handwriting.grading_options()),
                                     'gradingModel': handwriting.grading_provider().model})
         for bank in self.server.written_banks:

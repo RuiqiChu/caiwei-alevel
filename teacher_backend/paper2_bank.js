@@ -293,8 +293,10 @@
           for (const topic of question.topics) topics.append(element('li', `${topic.code} ${topic.title}`, {lang: 'en'}));
           content.append(element('h4', '待核对考点'), topics);
         }
-        content.append(element('h4', '原卷'), element('p', question.qp_file, {class: 'p2-caption'}),
-          figures(question.qp_images, question.qp_pages, '原卷'),
+        const pageLabel = question.qp_page_label || '原卷';
+        const sourcePages = question.qp_source_pages ? ` · 原卷第 ${question.qp_source_pages.join('、')} 页` : '';
+        content.append(element('h4', pageLabel), element('p', question.qp_file + sourcePages, {class: 'p2-caption'}),
+          figures(question.qp_images, question.qp_pages, pageLabel),
           element('h4', '官方评分标准原页'), element('p', question.ms_file, {class: 'p2-caption'}),
           figures(question.ms_images, question.ms_pages, '官方评分标准'));
         heading.scrollIntoView({block: 'nearest'});
@@ -375,17 +377,18 @@
     viewport.append(pages);
     section.append(toolbar, viewport);
 
+    const pageLabel = question.qp_page_label || '原卷';
     question.qp_images.forEach((url, i) => {
       const page = question.qp_pages[i];
       const extraSpace = question.answer_space_pages?.includes(page);
       const frame = element('div', '', {class: 'p2-paper-sheet'});
       frame.addEventListener('contextmenu', event => event.preventDefault());
-      const image = element('img', '', {src: url, alt: '原卷题面 · 第 ' + page + ' 页', draggable: 'false'});
-      const canvas = element('canvas', '', {'aria-label': '在原卷第 ' + page + ' 页书写', 'data-paper-page': page});
+      const image = element('img', '', {src: url, alt: `${pageLabel}题面 · 第 ${page} 页`, draggable: 'false'});
+      const canvas = element('canvas', '', {'aria-label': `在${pageLabel}第 ${page} 页书写`, 'data-paper-page': page});
       const board = {page, image, canvas, ctx: canvas.getContext('2d'), ready: false};
       boards.set(page, board);
       const pageHeading = element('div', '', {class: 'p2-toolbar p2-spread p2-paper-label'});
-      pageHeading.append(element('span', '原卷第 ' + page + ' 页'),
+      pageHeading.append(element('span', `${pageLabel}第 ${page} 页`),
         button('清空本页', () => {
           history.push({page, tool: 'clear'});
           repaint(page);
@@ -715,8 +718,9 @@
     }
     actions.append(reveal);
     answer.append(actions, message, solution);
+    const sourcePages = question.qp_source_pages ? ` · 原卷第 ${question.qp_source_pages.join('、')} 页` : '';
     viewer.replaceChildren(navigation, element('h2', `${title(question)} · ${question.marks} 分`),
-      element('p', question.qp_file, {class: 'p2-caption'}), worksheet.section, answer, notesAndDifficulty(question));
+      element('p', question.qp_file + sourcePages, {class: 'p2-caption'}), worksheet.section, answer, notesAndDifficulty(question));
     if (draft.solution) showSolution(question, solution, draft, manualScore);
     else if (syncProgress && completed.has(question.id)) {
       request(`${api}progress?id=${question.id}`).then(saved => {

@@ -34,6 +34,11 @@ if [[ -f "$target/data/working/pilots/9709_p1/bank.sqlite" || -f "$target/data/w
         test -f "$site/pages/maths-as-paper-$paper.html"
     done
 fi
+maths_paper4=0
+if [[ -f "$target/data/working/pilots/9709_p4/bank.sqlite" ]]; then
+    maths_paper4=1
+    test -f "$site/pages/maths-as-paper-4.html"
+fi
 id caiwei-account >/dev/null 2>&1 || useradd --system --user-group --home-dir /var/lib/caiwei-account --shell /usr/sbin/nologin caiwei-account
 install -d -m 0700 -o caiwei-account -g caiwei-account /var/lib/caiwei-account
 runuser -u caiwei-account -- python3 -B "$target/services/account_production.py" --check --site "$site" --workspace "$target" --database /var/lib/caiwei-account/accounts.sqlite
@@ -87,7 +92,7 @@ mv -Tf "$base/.next" "$base/current"
 systemctl daemon-reload
 systemctl restart caiwei-account.service
 verify_health() {
-    python3 -c 'import json,sys; h=json.load(sys.stdin); assert h["ready"] and h["paper2"] and h["grading"] and (sys.argv[1] == "0" or h["paper4"]) and (sys.argv[2] == "0" or (h["mathsPaper1"] and h["mathsPaper3"])) and (sys.argv[3] == "0" or h["physicsA2Paper4"]); print(h)' "$paper4" "$maths" "$physics_a2_paper4"
+    python3 -c 'import json,sys; h=json.load(sys.stdin); assert h["ready"] and h["paper2"] and h["grading"] and (sys.argv[1] == "0" or h["paper4"]) and (sys.argv[2] == "0" or (h["mathsPaper1"] and h["mathsPaper3"])) and (sys.argv[3] == "0" or h["physicsA2Paper4"]) and (sys.argv[4] == "0" or h["mathsPaper4"]); print(h)' "$paper4" "$maths" "$physics_a2_paper4" "$maths_paper4"
 }
 curl -fsS --retry 14 --retry-connrefused --retry-delay 1 -H 'Host: caiweialevel.cn' http://127.0.0.1:18991/api/account/health | verify_health
 
