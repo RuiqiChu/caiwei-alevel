@@ -33,6 +33,8 @@ PROVIDERS = {
                             'https://api.siliconflow.cn/v1/chat/completions'),
     'zhipu': Provider('智谱 AI', '智谱批改（不稳定高参数）', 'ZHIPU_API_KEY', 'glm-4.6v-flash',
                       'https://open.bigmodel.cn/api/paas/v4/chat/completions'),
+    'modelscope': Provider('魔搭 ModelScope', '魔搭批改（通义千问视觉）', 'MODELSCOPE_API_KEY',
+                           'Qwen/Qwen3.5-35B-A3B', 'https://api-inference.modelscope.cn/v1/chat/completions'),
 }
 REQUEST_PROVIDER = ContextVar('grading_provider', default=None)
 PAGE_PATH = '/handwriting-preview.js'
@@ -244,16 +246,28 @@ def streamed_content(response, deadline):
     raise IncompleteRead(b'')
 
 
-def request_model(key, instructions, content, max_tokens):
-    provider = grading_provider()
-    zhipu = provider is PROVIDERS['zhipu']
-    if zhipu:
+def unique_json_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError('Duplicate model response field')
+        result[key] = value
+    return result
+
+
+def request_model(key, instructions, content, max_tokens, *, validate=None):
+    provider_id = grading_provider_id()
+    provider = PROVIDERS[provider_id]
+    zhipu = provider_id == 'zhipu'
+    modelscope = provider_id == 'modelscope'
+    if zhipu or modelscope:
         instructions += (' Return only the requested JSON object. '
                          'Use plain text inside JSON strings for formulas and escape any literal backslashes.')
         if isinstance(content, list):
-            prefix = 'data:image/png;base64,'
             content = [
-                {'type': 'image_url', 'image_url': {'url': block['image_url']['url'].removeprefix(prefix)}}
+                {'type': 'image_url', 'image_url': {
+                    'url': block['image_url']['url'].removeprefix('data:image/png;base64,') if zhipu
+                    else block['image_url']['url']}}
                 if block['type'] == 'image_url' else block
                 for block in content
             ]
@@ -266,6 +280,8 @@ def request_model(key, instructions, content, max_tokens):
     if zhipu:
         # This model accepts image Base64, but its API does not support the response_format parameter.
         request_body['thinking'] = {'type': 'disabled'}
+    elif modelscope:
+        request_body['chat_template_kwargs'] = {'enable_thinking': False}
     else:
         request_body.update(response_format={'type': 'json_object'}, enable_thinking=False)
     for attempt in range(2):
@@ -280,14 +296,25 @@ def request_model(key, instructions, content, max_tokens):
                 else:
                     reply = json.load(response)['choices'][0]['message']['content']
             reply = reply.strip()
-            if zhipu:
+            if modelscope:
+                reply = re.sub(r'\A<think>.*?</think>\s*', '', reply, count=1, flags=re.DOTALL)
+            if zhipu or modelscope:
                 fenced = re.fullmatch(r'```(?:json)?[^\S\r\n]*\r?\n(.*?)\r?\n```', reply, re.IGNORECASE | re.DOTALL)
                 if fenced:
                     reply = fenced[1]
-            decoded = json.loads(reply)
+            decoded = json.loads(reply, object_pairs_hook=unique_json_object)
             if not isinstance(decoded, dict):
                 raise ValueError('Grading requires a JSON object.')
-            return decoded
+            return validate(decoded) if validate else decoded
+        except GradeError:
+            if attempt == 0:
+                logging.warning('Retrying %s after a grading response failed validation', provider_id)
+                request_body['messages'][0]['content'] += (
+                    ' The previous response did not match the required structure. '
+                    'Follow the JSON example, field types, and requested indices exactly.'
+                )
+                continue
+            raise
         except HTTPError as error:
             if zhipu:
                 try:
