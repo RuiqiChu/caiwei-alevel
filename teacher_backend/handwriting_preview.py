@@ -204,6 +204,8 @@ def streamed_content(response, deadline):
         if data == b'[DONE]':
             return ''.join(fragments)
         for choice in json.loads(data).get('choices', []):
+            if choice.get('finish_reason') == 'length':
+                raise ValueError('Model response was truncated')
             content = choice.get('delta', {}).get('content')
             if isinstance(content, str):
                 fragments.append(content)
@@ -242,7 +244,10 @@ def request_model(key, instructions, content, max_tokens, *, validate=None):
                 if response.headers.get_content_type() == 'text/event-stream':
                     reply = streamed_content(response, deadline)
                 else:
-                    reply = json.load(response)['choices'][0]['message']['content']
+                    choice = json.load(response)['choices'][0]
+                    if choice.get('finish_reason') == 'length':
+                        raise ValueError('Model response was truncated')
+                    reply = choice['message']['content']
             reply = re.sub(r'\A<think>.*?</think>\s*', '', reply.strip(), count=1, flags=re.DOTALL)
             fenced = re.fullmatch(r'```(?:json)?[^\S\r\n]*\r?\n(.*?)\r?\n```', reply, re.IGNORECASE | re.DOTALL)
             if fenced:

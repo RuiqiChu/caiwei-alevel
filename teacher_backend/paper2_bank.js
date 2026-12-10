@@ -52,6 +52,7 @@
   let embedToken = '';
   let authWindow;
   let refreshEmbedGrade;
+  let refreshTranscription;
   const gradingOption = request(api + 'grading-options').then(({providers}) => (
     providers.find(provider => provider.id === 'modelscope')
   )).catch(() => null);
@@ -450,7 +451,7 @@
         return false;
       });
     }
-    function submission(marked) {
+    function submission(marked, operation) {
       const sheets = marked.map(({page, image, canvas}) => {
         const paper = document.createElement('canvas');
         const maxEncoded = (768 * 1024 / 3) * 4;
@@ -461,17 +462,17 @@
           const ctx = paper.getContext('2d', {alpha: false});
           ctx.fillStyle = '#fff';
           ctx.fillRect(0, 0, paper.width, paper.height);
-          ctx.drawImage(image, 0, 0, paper.width, Math.round(image.naturalHeight * scale));
+          if (operation === 'grade') ctx.drawImage(image, 0, 0, paper.width, Math.round(image.naturalHeight * scale));
           ctx.drawImage(canvas, 0, 0, paper.width, paper.height);
           const png = paper.toDataURL('image/png').split(',')[1];
           if (png.length <= maxEncoded) return {page, png};
         }
-        throw new Error('该原卷页压缩后仍超出批改图片大小，请查看官方评分标准。');
+        throw new Error('该原卷页压缩后仍超出提交图片大小。');
       });
       const headers = {'Content-Type': 'application/json'};
       if (embedded) headers.Authorization = 'Bearer ' + embedToken;
       const params = new URLSearchParams({id: question.id, provider: 'modelscope'});
-      return request((embedded ? embedApi : api) + 'grade?' + params, {
+      return request((embedded ? embedApi : api) + operation + '?' + params, {
         method: 'POST', headers, body: JSON.stringify({pages: sheets}),
       });
     }
@@ -630,10 +631,21 @@
     const syncProgress = accountRole === 'student';
     const canGrade = !syncEnabled || syncProgress || accountRole === 'teacher';
     const answer = element('section');
-    if (!question.gradable) answer.append(element('p', '评分依据待复核。AI 可识别笔迹，供对照原卷查看。'));
+    if (!question.gradable) answer.append(element('p', '评分依据待复核，可先查看笔迹识别全文。'));
     const actions = element('div', '', {class: 'p2-toolbar'});
     const message = element('p', '', {role: 'status'});
     const solution = element('section', '', {class: 'p2-solution', 'aria-label': '批改与评分标准'});
+    const transcription = element('section', '', {class: 'p2-feedback', 'aria-label': '笔迹识别全文'});
+    refreshTranscription = () => {
+      transcription.hidden = !draft.transcription;
+      if (!draft.transcription) return;
+      transcription.replaceChildren(element('h3', '笔迹识别全文'));
+      for (const {page, transcription: text} of draft.transcription) {
+        transcription.append(element('h4', `${question.qp_page_label || '原卷'}第 ${page} 页`),
+          element('p', text || '本页未识别到笔迹。'));
+      }
+    };
+    refreshTranscription();
     async function completeProgress() {
       if (!syncProgress || completed.has(question.id)) return false;
       await request(`${api}complete?id=${question.id}`, {method: 'POST'});
@@ -651,25 +663,36 @@
       actions.append(element('a', '登录后使用 AI 批改', {href: '/?account=login', class: 'secondary-button'}));
     }
     if (canGrade) {
-      const disclosure = element('p', '正在连接魔搭批改…');
+      const disclosure = element('p', '正在连接魔搭…');
       const resultNote = syncProgress ? '课堂账号同步得分与评语。' : (syncEnabled || embedded ? '教师试批结果显示在当前页面。' : '');
       let provider;
       let loading = true;
       let sending = false;
-      const grade = button('AI 批改', async () => {
+      const recognize = button('识别笔迹', () => submit('recognize'),
+        question.gradable ? 'secondary-button' : 'primary-button');
+      const grade = button('AI 批改', () => submit('grade'), 'primary-button');
+      async function submit(operation) {
         if (embedded && !embedToken) {
           authWindow = window.open('/pages/physics-igcse-paper-4-github-auth.html', 'caiwei-paper4-auth', 'popup');
           if (!authWindow) message.textContent = '请允许弹出授权窗口后重试。';
           return;
         }
-        if (!provider?.available) return;
+        if (sending || !provider?.available) return;
         const marked = worksheet.markedBoards();
         if (!marked.length) { message.textContent = '请先在原卷上作答。'; return; }
         sending = true;
         paintGrade();
-        message.textContent = question.gradable ? '正在识别手写答案并按评分标准批改…' : '正在识别手写答案…';
+        const recognizeOnly = operation === 'recognize';
+        message.textContent = recognizeOnly ? '正在逐页识别手写答案…' : '正在识别手写答案并按评分标准批改…';
         try {
-          draft.result = await worksheet.submission(marked);
+          const result = await worksheet.submission(marked, operation);
+          if (recognizeOnly) {
+            draft.transcription = result.pages;
+            if (selected?.id === question.id) refreshTranscription();
+            message.textContent = '';
+            return;
+          }
+          draft.result = result;
           const {score, needs_review: needsReview} = draft.result;
           const saved = needsReview || !Number.isInteger(score) || updateMark({wrong: score < question.marks});
           if (syncProgress) completed.add(question.id);
@@ -680,17 +703,20 @@
           message.textContent = error.message;
         }
         finally { sending = false; paintGrade(); }
-      }, 'primary-button');
+      }
       function paintGrade() {
         const authorize = embedded && !embedToken;
         grade.textContent = authorize ? '教师授权 AI 批改' : 'AI 批改';
+        grade.hidden = !authorize && !question.gradable;
+        recognize.hidden = authorize;
         grade.disabled = sending || (!authorize && !provider?.available);
-        disclosure.textContent = loading ? '正在连接魔搭批改…' : provider?.available
-          ? `AI 批改会将写过的原卷页面和笔迹发送给${provider.name}。${resultNote}`
-          : '魔搭批改暂不可用。';
+        recognize.disabled = sending || !provider?.available;
+        disclosure.textContent = loading ? '正在连接魔搭…' : provider?.available
+          ? `识别笔迹会把蓝色笔迹发送给${provider.name}。AI 批改会提交带笔迹的原卷页面。${resultNote}`
+          : '魔搭暂不可用。';
       }
       if (embedded) refreshEmbedGrade = paintGrade;
-      actions.append(grade);
+      actions.append(recognize, grade);
       answer.append(disclosure);
       paintGrade();
       gradingOption.then(option => {
@@ -700,7 +726,7 @@
       });
     }
     actions.append(reveal);
-    answer.append(actions, message, solution);
+    answer.append(actions, message, transcription, solution);
     const sourcePages = question.qp_source_pages ? ` · 原卷第 ${question.qp_source_pages.join('、')} 页` : '';
     viewer.replaceChildren(navigation, element('h2', `${title(question)} · ${question.marks} 分`),
       element('p', question.qp_file + sourcePages, {class: 'p2-caption'}), worksheet.section, answer, notesAndDifficulty(question));

@@ -610,6 +610,8 @@ class PreviewHandler(SimpleHTTPRequestHandler):
         for bank in self.written_banks():
             if path == bank.spec.api + 'grade' and bank.spec != paper2_bank.PAPER2:
                 return paper2_bank.grade_request(self, request.query, bank=bank)
+            if path == bank.spec.api + 'recognize':
+                return paper2_bank.grade_request(self, request.query, bank=bank, recognize_only=True)
         store = self.server.store
         try:
             payload = self.body_json()

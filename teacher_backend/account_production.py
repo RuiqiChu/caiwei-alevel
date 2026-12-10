@@ -369,14 +369,16 @@ class ProductionHandler(preview.PreviewHandler):
         self.refresh()
         request = urlsplit(self.path)
         if self.server.paper4_bank and request.path.startswith(PAPER4_EMBED_API):
+            operation = request.path.removeprefix(PAPER4_EMBED_API)
             try:
-                if request.path == PAPER4_EMBED_API + 'authorize':
+                if operation == 'authorize':
                     return self.authorize_paper4_embed()
-                if request.path == PAPER4_EMBED_API + 'grade':
+                if operation in ('grade', 'recognize'):
                     account = self.paper4_embed_account()
-                    return self.grade_for_account(request.query, self.server.paper4_bank, embedded_account=account)
+                    return self.grade_for_account(request.query, self.server.paper4_bank, embedded_account=account,
+                                                  recognize_only=operation == 'recognize')
             except preview.RequestError as error:
-                if request.path == PAPER4_EMBED_API + 'grade':
+                if operation in ('grade', 'recognize'):
                     return self.reject_grade(error.status, str(error))
                 return self.reply(error.status, {'error': str(error)})
             except sqlite3.Error:
@@ -387,6 +389,8 @@ class ProductionHandler(preview.PreviewHandler):
                 return self.written_progress(request.query, bank, complete=True)
             if request.path == bank.spec.api + 'grade':
                 return self.grade_for_account(request.query, bank)
+            if request.path == bank.spec.api + 'recognize':
+                return self.grade_for_account(request.query, bank, recognize_only=True)
         if request.path == '/api/account/daily':
             return self.daily_progress(request.query, write=True)
         if request.path == handwriting.GRADE_PATH:
@@ -462,7 +466,7 @@ class ProductionHandler(preview.PreviewHandler):
             self.rfile.read(int(length))
         return self.reply(status, {'error': message})
 
-    def grade_for_account(self, query, bank, *, embedded_account=None):
+    def grade_for_account(self, query, bank, *, embedded_account=None, recognize_only=False):
         try:
             account = embedded_account or self.require_role('student', 'teacher')
         except preview.RequestError as error:
@@ -471,10 +475,11 @@ class ProductionHandler(preview.PreviewHandler):
             return self.reject_grade(429, '正在批改另一份答案，请稍后再试。')
         try:
             if account['role'] == 'teacher':
-                return paper2_bank.grade_request(self, query, bank=bank)
+                return paper2_bank.grade_request(self, query, bank=bank, recognize_only=recognize_only)
+            save_grade = None if recognize_only else partial(self.server.store.complete, account['id'])
             return paper2_bank.grade_request(self, query, bank=bank,
                 before=lambda: self.server.store.reserve_grade(account['id'], self.client_ip()),
-                after=partial(self.server.store.complete, account['id']))
+                after=save_grade, recognize_only=recognize_only)
         except sqlite3.Error:
             logging.exception('Written practice grading write failed')
             return self.reply(503, {'error': '批改结果暂时无法保存。'})

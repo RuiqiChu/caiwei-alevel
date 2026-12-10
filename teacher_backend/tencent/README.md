@@ -18,6 +18,8 @@ sudo bash install.sh <部署包路径> <版本标识>
 
 公开问答题统一使用魔搭 `Qwen/Qwen3.5-35B-A3B`。将[魔搭访问令牌](https://modelscope.cn/my/myaccesstoken)以 `MODELSCOPE_API_KEY` 保存在 `/etc/caiwei-account/modelscope.env`，文件设为 root 所有、权限 `0600`。`grading-options` 返回魔搭和凭据配置状态。题库通过 `grading_mode` 区分已核对评分细则、按已匹配的官方评分图计分，以及只识别笔迹并等待复核。已有评分依据的题和 Mechanics 图像评分均可用合成图片验收。
 
+「识别笔迹」使用各题库的 `POST /recognize`，只提交蓝色笔迹图层，逐页返回识别全文。识别全文随浏览器内存中的答题草稿显示。该入口与 AI 批改共用账号权限、学生额度和并发限制，计分与进度同步由原有答题入口处理。
+
 应用由独立的 `caiwei-account` 用户运行。学生账号、作答、日历、学习计划和 Paper 2 批改记录保存在 `/var/lib/caiwei-account/accounts.sqlite`。批改结果保留分数和评语，答题图片用于当次模型识别。测试账号数据库与正式数据库分开。
 
 安装脚本先校验 Caddy 配置和题库，再切换服务，健康检查未通过会恢复上一版服务与配置。上一版 Caddy 配置保存在 `/var/backups/caiwei-app.*`。日常检查可使用 `systemctl status caiwei-account`、`journalctl -u caiwei-account` 及 `curl -fsS https://caiweialevel.cn/api/account/health`。
