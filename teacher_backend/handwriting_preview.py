@@ -1,8 +1,6 @@
 """Grade the local Paper 2 pilot using the verified SQLite marking points."""
 
 from base64 import b64encode
-from contextlib import contextmanager
-from contextvars import ContextVar
 from dataclasses import dataclass
 from http.client import IncompleteRead
 import json
@@ -28,15 +26,9 @@ class Provider:
     endpoint: str
 
 
-PROVIDERS = {
-    'siliconflow': Provider('硅基流动', '千问批改（稳定低参数）', 'SILICONFLOW_API_KEY', 'Qwen/Qwen3.5-4B',
-                            'https://api.siliconflow.cn/v1/chat/completions'),
-    'zhipu': Provider('智谱 AI', '智谱批改（不稳定高参数）', 'ZHIPU_API_KEY', 'glm-4.6v-flash',
-                      'https://open.bigmodel.cn/api/paas/v4/chat/completions'),
-    'modelscope': Provider('魔搭 ModelScope', '魔搭批改（通义千问视觉）', 'MODELSCOPE_API_KEY',
-                           'Qwen/Qwen3.5-35B-A3B', 'https://api-inference.modelscope.cn/v1/chat/completions'),
-}
-REQUEST_PROVIDER = ContextVar('grading_provider', default=None)
+PROVIDER_ID = 'modelscope'
+MODELSCOPE = Provider('魔搭 ModelScope', '魔搭批改', 'MODELSCOPE_API_KEY',
+                     'Qwen/Qwen3.5-35B-A3B', 'https://api-inference.modelscope.cn/v1/chat/completions')
 PAGE_PATH = '/handwriting-preview.js'
 GRADE_PATH = '/api/handwriting-preview/grade'
 MAX_IMAGE_BYTES = 768 * 1024
@@ -50,41 +42,13 @@ class GradeError(ValueError):
         self.status = status
 
 
-def grading_provider_id():
-    name = REQUEST_PROVIDER.get()
-    if name is None:
-        name = environ.get('GRADING_PROVIDER', 'siliconflow').strip().lower()
-    if name not in PROVIDERS:
-        raise ValueError('Unsupported GRADING_PROVIDER.')
-    return name
-
-
-def grading_provider():
-    return PROVIDERS[grading_provider_id()]
-
-
-@contextmanager
-def use_grading_provider(name):
-    if name is not None and name not in PROVIDERS:
-        raise GradeError(400, '请从题库提供的 AI 批改模型中选择。')
-    token = REQUEST_PROVIDER.set(name)
-    try:
-        yield
-    finally:
-        REQUEST_PROVIDER.reset(token)
-
-
 def grading_options():
-    options = []
-    for name, provider in PROVIDERS.items():
-        with use_grading_provider(name):
-            options.append({'id': name, 'label': provider.label, 'name': provider.name,
-                            'available': bool(configured_key())})
-    return options
+    return [{'id': PROVIDER_ID, 'label': MODELSCOPE.label, 'name': MODELSCOPE.name,
+             'available': bool(configured_key())}]
 
 
 def configured_key():
-    variable = grading_provider().key_variable
+    variable = MODELSCOPE.key_variable
     key = environ.get(variable, '').strip()
     if key or sys.platform != 'win32':
         return key
@@ -256,37 +220,21 @@ def unique_json_object(pairs):
 
 
 def request_model(key, instructions, content, max_tokens, *, validate=None):
-    provider_id = grading_provider_id()
-    provider = PROVIDERS[provider_id]
-    zhipu = provider_id == 'zhipu'
-    modelscope = provider_id == 'modelscope'
-    if zhipu or modelscope:
-        instructions += (' Return only the requested JSON object. '
-                         'Use plain text inside JSON strings for formulas and escape any literal backslashes.')
-        if isinstance(content, list):
-            content = [
-                {'type': 'image_url', 'image_url': {
-                    'url': block['image_url']['url'].removeprefix('data:image/png;base64,') if zhipu
-                    else block['image_url']['url']}}
-                if block['type'] == 'image_url' else block
-                for block in content
-            ]
+    instructions += (' Return only the requested JSON object. '
+                     'Use plain text inside JSON strings for formulas and escape any literal backslashes.')
+    if isinstance(content, list):
+        content = [{'type': 'image_url', 'image_url': {'url': block['image_url']['url']}}
+                   if block['type'] == 'image_url' else block for block in content]
     request_body = {
-        'model': provider.model, 'messages': [{'role': 'system', 'content': instructions},
-                                              {'role': 'user', 'content': content}],
+        'model': MODELSCOPE.model, 'messages': [{'role': 'system', 'content': instructions},
+                                                {'role': 'user', 'content': content}],
         'temperature': 0.1,
         'max_tokens': max_tokens,
+        'chat_template_kwargs': {'enable_thinking': False},
     }
-    if zhipu:
-        # This model accepts image Base64, but its API does not support the response_format parameter.
-        request_body['thinking'] = {'type': 'disabled'}
-    elif modelscope:
-        request_body['chat_template_kwargs'] = {'enable_thinking': False}
-    else:
-        request_body.update(response_format={'type': 'json_object'}, enable_thinking=False)
     for attempt in range(2):
         request_body['stream'] = bool(attempt)
-        request = Request(provider.endpoint, data=json.dumps(request_body).encode('utf-8'),
+        request = Request(MODELSCOPE.endpoint, data=json.dumps(request_body).encode('utf-8'),
                           headers={'Authorization': f'Bearer {key}', 'Content-Type': 'application/json'})
         try:
             deadline = time.monotonic() + MODEL_TIMEOUT
@@ -295,20 +243,17 @@ def request_model(key, instructions, content, max_tokens, *, validate=None):
                     reply = streamed_content(response, deadline)
                 else:
                     reply = json.load(response)['choices'][0]['message']['content']
-            reply = reply.strip()
-            if modelscope:
-                reply = re.sub(r'\A<think>.*?</think>\s*', '', reply, count=1, flags=re.DOTALL)
-            if zhipu or modelscope:
-                fenced = re.fullmatch(r'```(?:json)?[^\S\r\n]*\r?\n(.*?)\r?\n```', reply, re.IGNORECASE | re.DOTALL)
-                if fenced:
-                    reply = fenced[1]
+            reply = re.sub(r'\A<think>.*?</think>\s*', '', reply.strip(), count=1, flags=re.DOTALL)
+            fenced = re.fullmatch(r'```(?:json)?[^\S\r\n]*\r?\n(.*?)\r?\n```', reply, re.IGNORECASE | re.DOTALL)
+            if fenced:
+                reply = fenced[1]
             decoded = json.loads(reply, object_pairs_hook=unique_json_object)
             if not isinstance(decoded, dict):
                 raise ValueError('Grading requires a JSON object.')
             return validate(decoded) if validate else decoded
         except GradeError:
             if attempt == 0:
-                logging.warning('Retrying %s after a grading response failed validation', provider_id)
+                logging.warning('Retrying ModelScope after a grading response failed validation')
                 request_body['messages'][0]['content'] += (
                     ' The previous response did not match the required structure. '
                     'Follow the JSON example, field types, and requested indices exactly.'
@@ -316,30 +261,21 @@ def request_model(key, instructions, content, max_tokens, *, validate=None):
                 continue
             raise
         except HTTPError as error:
-            if zhipu:
-                try:
-                    code = str(json.load(error)['error']['code'])
-                except (OSError, KeyError, TypeError, ValueError):
-                    code = ''
-                if code.isascii() and code.isdecimal() and 3 <= len(code) <= 4:
-                    logging.warning('Zhipu grading request rejected: HTTP %s, code %s', error.code, code)
-                    if code == '1113':
-                        raise GradeError(402, '智谱账户暂时无法调用，请在控制台核对账户状态。') from None
             if error.code in (401, 403):
-                raise GradeError(503, f'{provider.name}拒绝了调用，请核对密钥和模型权限。') from None
+                raise GradeError(503, '魔搭拒绝了调用，请核对密钥和模型权限。') from None
             if error.code == 402:
-                raise GradeError(402, f'{provider.name}账户暂时无法调用，请核对账户状态。') from None
+                raise GradeError(402, '魔搭账户暂时无法调用，请核对账户状态。') from None
             if error.code == 429:
-                raise GradeError(429, f'{provider.name}当前限流，请稍后再试。') from None
+                raise GradeError(429, '魔搭当前限流，请稍后再试。') from None
             if attempt == 0 and error.code in (500, 502, 503, 504):
                 logging.warning('Retrying grading provider HTTP %s', error.code)
                 continue
-            raise GradeError(502, f'{provider.name}返回 HTTP {error.code}，请稍后再试。') from None
+            raise GradeError(502, f'魔搭返回 HTTP {error.code}，请稍后再试。') from None
         except (OSError, IncompleteRead) as error:
             if attempt == 0:
                 logging.warning('Retrying grading provider after %s', type(error).__name__)
                 continue
-            raise GradeError(502, f'连接{provider.name}超时或失败，请稍后再试。') from None
+            raise GradeError(502, '连接魔搭超时或失败，请稍后再试。') from None
         except (AttributeError, KeyError, IndexError, TypeError, ValueError):
             if attempt == 0:
                 logging.warning('Retrying grading provider after an invalid response')

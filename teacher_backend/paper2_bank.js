@@ -51,9 +51,10 @@
   let accountRole;
   let embedToken = '';
   let authWindow;
-  let preferredProvider;
   let refreshEmbedGrade;
-  const gradingOptions = request(api + 'grading-options').then(({providers}) => providers).catch(() => []);
+  const gradingOption = request(api + 'grading-options').then(({providers}) => (
+    providers.find(provider => provider.id === 'modelscope')
+  )).catch(() => null);
   const session = embedded ? Promise.resolve({}) :
     fetch('/api/account/session').then(response => response.json()).catch(() => ({}));
 
@@ -449,7 +450,7 @@
         return false;
       });
     }
-    function submission(marked, provider) {
+    function submission(marked) {
       const sheets = marked.map(({page, image, canvas}) => {
         const paper = document.createElement('canvas');
         const maxEncoded = (768 * 1024 / 3) * 4;
@@ -469,7 +470,7 @@
       });
       const headers = {'Content-Type': 'application/json'};
       if (embedded) headers.Authorization = 'Bearer ' + embedToken;
-      const params = new URLSearchParams({id: question.id, provider});
+      const params = new URLSearchParams({id: question.id, provider: 'modelscope'});
       return request((embedded ? embedApi : api) + 'grade?' + params, {
         method: 'POST', headers, body: JSON.stringify({pages: sheets}),
       });
@@ -479,11 +480,8 @@
 
   function feedback(result) {
     const panel = element('div', '', {class: 'p2-feedback'});
-    panel.append(element('h3', result.needs_review ? 'AI 批改 · 有笔迹需复核' : `AI 批改 · ${result.score} / ${result.maximum} 分`));
-    if (result.provider) gradingOptions.then(providers => {
-      const label = providers.find(provider => provider.id === result.provider)?.label;
-      if (label) panel.children[0].after(element('p', label, {class: 'p2-caption'}));
-    });
+    panel.append(element('h3', result.needs_review ? 'AI 批改 · 待复核' : `AI 批改 · ${result.score} / ${result.maximum} 分`));
+    if (result.provider === 'modelscope') panel.append(element('p', '魔搭批改', {class: 'p2-caption'}));
     if (result.review_reason) panel.append(element('p', result.review_reason));
     for (const part of result.parts) {
       const score = part.needs_review ? '待复核' : `${part.score} / ${part.maximum} 分`;
@@ -632,7 +630,7 @@
     const syncProgress = accountRole === 'student';
     const canGrade = !syncEnabled || syncProgress || accountRole === 'teacher';
     const answer = element('section');
-    if (!question.gradable) answer.append(element('p', '分值或评分细则待复核。完成后可对照官方评分标准。'));
+    if (!question.gradable) answer.append(element('p', '评分依据待复核。AI 可识别笔迹，供对照原卷查看。'));
     const actions = element('div', '', {class: 'p2-toolbar'});
     const message = element('p', '', {role: 'status'});
     const solution = element('section', '', {class: 'p2-solution', 'aria-label': '批改与评分标准'});
@@ -649,33 +647,29 @@
         if (worksheet.markedBoards().length && await completeProgress()) message.textContent = '作答进度已同步。';
       } catch (error) { message.textContent = error.message; }
     });
-    if (question.gradable && !canGrade) {
+    if (!canGrade) {
       actions.append(element('a', '登录后使用 AI 批改', {href: '/?account=login', class: 'secondary-button'}));
     }
-    if (question.gradable && canGrade) {
-      const label = element('label', 'AI 批改模型 ');
-      const choice = element('select', '', {disabled: ''});
-      const disclosure = element('p', '正在获取 AI 批改模型…');
+    if (canGrade) {
+      const disclosure = element('p', '正在连接魔搭批改…');
       const resultNote = syncProgress ? '课堂账号同步得分与评语。' : (syncEnabled || embedded ? '教师试批结果显示在当前页面。' : '');
-      let providers = [];
+      let provider;
       let loading = true;
       let sending = false;
-      const selectedModel = () => providers.find(provider => provider.id === choice.value);
       const grade = button('AI 批改', async () => {
         if (embedded && !embedToken) {
           authWindow = window.open('/pages/physics-igcse-paper-4-github-auth.html', 'caiwei-paper4-auth', 'popup');
           if (!authWindow) message.textContent = '请允许弹出授权窗口后重试。';
           return;
         }
-        const model = selectedModel();
-        if (!model?.available) return;
+        if (!provider?.available) return;
         const marked = worksheet.markedBoards();
         if (!marked.length) { message.textContent = '请先在原卷上作答。'; return; }
         sending = true;
         paintGrade();
-        message.textContent = '正在识别手写答案并按评分标准批改…';
+        message.textContent = question.gradable ? '正在识别手写答案并按评分标准批改…' : '正在识别手写答案…';
         try {
-          draft.result = await worksheet.submission(marked, model.id);
+          draft.result = await worksheet.submission(marked);
           const {score, needs_review: needsReview} = draft.result;
           const saved = needsReview || !Number.isInteger(score) || updateMark({wrong: score < question.marks});
           if (syncProgress) completed.add(question.id);
@@ -689,29 +683,18 @@
       }, 'primary-button');
       function paintGrade() {
         const authorize = embedded && !embedToken;
-        const provider = selectedModel();
         grade.textContent = authorize ? '教师授权 AI 批改' : 'AI 批改';
         grade.disabled = sending || (!authorize && !provider?.available);
-        choice.disabled = loading || sending;
-        disclosure.textContent = loading ? '正在获取 AI 批改模型…' : provider?.available
+        disclosure.textContent = loading ? '正在连接魔搭批改…' : provider?.available
           ? `AI 批改会将写过的原卷页面和笔迹发送给${provider.name}。${resultNote}`
-          : '当前没有可用的 AI 批改模型。';
+          : '魔搭批改暂不可用。';
       }
       if (embedded) refreshEmbedGrade = paintGrade;
-      label.append(choice);
-      actions.append(label, grade);
+      actions.append(grade);
       answer.append(disclosure);
-      choice.addEventListener('change', () => { preferredProvider = choice.value; paintGrade(); });
       paintGrade();
-      gradingOptions.then(options => {
-        providers = options;
-        for (const provider of providers) {
-          const option = element('option', provider.label, {value: provider.id});
-          option.disabled = !provider.available;
-          choice.append(option);
-        }
-        choice.value = providers.find(provider => provider.available && provider.id === preferredProvider)?.id
-          ?? providers.find(provider => provider.available)?.id ?? providers[0]?.id ?? '';
+      gradingOption.then(option => {
+        provider = option;
         loading = false;
         paintGrade();
       });

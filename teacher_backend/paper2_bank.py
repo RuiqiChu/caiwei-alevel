@@ -49,6 +49,9 @@ A2_PHYSICS_PAPER4 = BankSpec(
 MATHS_P1_ID = re.compile(r'9709-20\d{2}-(?:FM|MJ|ON)-1[1235]-Q\d{2}')
 MATHS_P3_ID = re.compile(r'9709-20\d{2}-(?:FM|MJ|ON)-(?:1[1235]|3[123])-Q\d{2}')
 MATHS_P4_ID = re.compile(r'9709-20\d{2}-(?:FM|MJ|ON)-4[1-5]-Q\d{2}')
+MECHANICS = BankSpec('9709-paper4', '9709_p4', '/api/maths-p4/', '/maths/p4/image/',
+                     '/pages/maths-as-paper-4.html', 'Cambridge Mathematics 9709 Mechanics', 'Mechanics', '9709',
+                     MATHS_P4_ID, '/api/account/maths-p4-review/', '按考点练习 Mechanics 历年真题。')
 MATHS = (
     BankSpec('9709-paper1', '9709_p1', '/api/maths-p1/', '/maths/p1/image/', '/pages/maths-as-paper-1.html',
              'Cambridge Mathematics 9709 Pure Mathematics 1', 'Pure Mathematics 1', '9709', MATHS_P1_ID,
@@ -56,9 +59,7 @@ MATHS = (
     BankSpec('9709-paper3', '9709_p3', '/api/maths-p3/', '/maths/p3/image/', '/pages/maths-as-paper-3.html',
              'Cambridge A Level Mathematics 9709 Pure Mathematics 3', 'Pure Mathematics 3', '9709', MATHS_P3_ID,
              '/api/account/maths-p3-review/', 'A2 Pure Mathematics 3 历年真题。归入 Topic 3.7 的旧卷向量题保留原 Paper 1 出处。'),
-    BankSpec('9709-paper4', '9709_p4', '/api/maths-p4/', '/maths/p4/image/', '/pages/maths-as-paper-4.html',
-             'Cambridge Mathematics 9709 Mechanics', 'Mechanics', '9709', MATHS_P4_ID,
-             '/api/account/maths-p4-review/', '按考点练习 Mechanics 历年真题，作答后查看官方评分标准。'),
+    MECHANICS,
 )
 EXTRA_WRITTEN_BANKS = (*MATHS, A2_PHYSICS_PAPER4)
 
@@ -74,18 +75,38 @@ class Paper2Bank:
             db.row_factory = sqlite3.Row
             return db.execute(sql, parameters).fetchall()
 
+    def public_rows(self, qid=None):
+        source = ('SELECT b.*, json_extract(h.payload_json, \'$.intake.source_status\') AS source_status '
+                  'FROM bank_questions AS b LEFT JOIN handoff_questions AS h USING (question_id)'
+                  if self.spec == MECHANICS else 'SELECT b.* FROM bank_questions AS b')
+        if qid is None:
+            return self.query(source + ' ORDER BY b.paper_id DESC, b.question_number')
+        return self.query(source + ' WHERE b.question_id=?', (qid,))
+
+    def grading_mode(self, row, question):
+        if row['marking_status'] == 'MATCHED':
+            return 'score'
+        if self.spec == MECHANICS and row['source_status'] == 'SOURCE_LINKED':
+            parts = question.get('answer_parts', ())
+            ids = {part.get('part_id') for part in parts}
+            if (question['ms_pages'] and parts and None not in ids and len(ids) == len(parts)
+                    and sum(part['marks'] for part in parts) == question['marks']):
+                return 'source'
+        return 'review'
+
     def catalogue(self):
         entries = []
         topics = {}
-        for row in self.query('SELECT * FROM bank_questions ORDER BY paper_id DESC, question_number'):
+        for row in self.public_rows():
             question = json.loads(row['payload_json'])
             for topic in question['topics']:
                 if topic['role'] == 'PRIMARY':
                     topics[topic['code']] = topic['title']
+            mode = self.grading_mode(row, question)
             entries.append({
                 **{key: question[key] for key in ('id', 'year', 'season', 'component', 'number', 'marks')},
                 'topic': row['primary_topic'], 'group': row['content_group'],
-                'gradable': row['marking_status'] == 'MATCHED',
+                'gradable': mode != 'review', 'grading_mode': mode,
             })
         ordered = sorted(topics.items(), key=lambda pair: tuple(map(int, pair[0].split('.'))))
         return {'questions': entries, 'topics': ordered}
@@ -93,13 +114,23 @@ class Paper2Bank:
     def question(self, qid):
         if not self.spec.id_pattern.fullmatch(qid):
             return None
-        rows = self.query('SELECT * FROM bank_questions WHERE question_id=?', (qid,))
+        rows = self.public_rows(qid)
         if not rows:
             return None
         row = rows[0]
         question = json.loads(row['payload_json'])
-        question['gradable'] = row['marking_status'] == 'MATCHED'
+        mode = self.grading_mode(row, question)
+        question.update(gradable=mode != 'review', grading_mode=mode)
         question['qualification'] = self.spec.qualification
+        if mode == 'source':
+            question['question_source_mode'] = 'SOURCE_IMAGE'
+            question['parts'] = [
+                {'label': part['label'] or '整题', 'marks': part['marks'],
+                 'prompt': f'Question {question["number"]} {part["label"]} as printed in the question image.',
+                 'rubric': {'answer_type': 'OFFICIAL_MS_REFERENCE', 'marks_max': part['marks'],
+                            'ms_pdf_pages': question['ms_pages']}}
+                for part in question['answer_parts']
+            ]
         if self.spec in MATHS:
             question.setdefault('answer_space_pages', question['qp_pages'])
         for role in ('qp', 'ms'):
@@ -162,7 +193,7 @@ def bank_response(handler, path, query, bank=None):
     qid = parse_qs(query).get('id', [''])[0]
     question = bank.question(qid)
     if question and path == api + 'question':
-        keys = ('id','year','season','component','number','marks','qp_file','qp_pages','qp_images','gradable')
+        keys = ('id','year','season','component','number','marks','qp_file','qp_pages','qp_images','gradable','grading_mode')
         payload = {key: question[key] for key in keys}
         for optional in ('answer_space_pages', 'qp_page_label', 'qp_source_pages'):
             if optional in question:
@@ -202,8 +233,6 @@ def grade_request(handler, query, *, bank=None, before=None, after=None):
         question = bank.question(params.get('id', [''])[0]) if bank else None
         if question is None:
             raise handwriting.GradeError(404, '找不到该题目。')
-        if not question['gradable']:
-            raise handwriting.GradeError(409, '这道题的评分细则待复核，可完成作答后查阅官方评分标准。')
         try:
             length = int(handler.headers.get('Content-Length', '0'))
             if not 1 <= length <= MAX_REQUEST or handler.headers.get_content_type() != 'application/json':
@@ -215,27 +244,29 @@ def grade_request(handler, query, *, bank=None, before=None, after=None):
         except (ValueError, TypeError, UnicodeError):
             raise handwriting.GradeError(400, '答题图片或小问格式无效。') from None
         providers = params.get('provider', [None])
-        if len(providers) != 1:
-            raise handwriting.GradeError(400, '一次只能选择一个 AI 批改模型。')
-        with handwriting.use_grading_provider(providers[0]):
-            if not handwriting.configured_key():
-                raise handwriting.GradeError(503, f'{handwriting.grading_provider().name}批改暂不可用。')
-            if before:
-                before()
-            pilot = handler.server.paper2 if question['id'] == SEED else None
-            if on_paper:
-                if bank.spec in MATHS:
-                    question['maths_ms_images'] = [
-                        (page, bank.image(url)) for page, url in zip(question.get('ms_image_pages', ()), question['ms_images'])
-                    ]
-                evaluation = grade_on_paper(question, sheets, pilot)
-            elif pilot:
-                if len(sheets) != 1 or sheets[0][0] != list(range(4)):
-                    raise handwriting.GradeError(400, '试点题需要按顺序提交四个答题区。')
-                evaluation = handwriting.grade(sheets[0][1], pilot, {index + 1 for index in sheets[0][2]})
-            else:
-                evaluation = grade_question(question, sheets)
-            evaluation['provider'] = handwriting.grading_provider_id()
+        if providers not in ([None], [handwriting.PROVIDER_ID]):
+            raise handwriting.GradeError(400, '本站已统一使用魔搭批改。请刷新题库页面后再试。')
+        if not on_paper and question['grading_mode'] != 'score':
+            raise handwriting.GradeError(400, '这道题请使用原卷答题区提交。')
+        if not handwriting.configured_key():
+            raise handwriting.GradeError(503, '魔搭批改暂不可用。')
+        if before:
+            before()
+        pilot = handler.server.paper2 if question['id'] == SEED else None
+        if on_paper:
+            if bank.spec in MATHS and question['grading_mode'] != 'review':
+                question['maths_ms_images'] = [
+                    (page, bank.image(url))
+                    for page, url in zip(question.get('ms_image_pages', question['ms_pages']), question['ms_images'])
+                ]
+            evaluation = grade_on_paper(question, sheets, pilot)
+        elif pilot:
+            if len(sheets) != 1 or sheets[0][0] != list(range(4)):
+                raise handwriting.GradeError(400, '试点题需要按顺序提交四个答题区。')
+            evaluation = handwriting.grade(sheets[0][1], pilot, {index + 1 for index in sheets[0][2]})
+        else:
+            evaluation = grade_question(question, sheets)
+        evaluation['provider'] = handwriting.PROVIDER_ID
         if after:
             after(question['id'], evaluation)
         return handler.reply(200, evaluation)
@@ -341,8 +372,15 @@ def paper_transcripts(result, count):
 
 
 def grade_on_paper(question, sheets, pilot):
+    mode = question.get('grading_mode', 'score')
+    ms_images = question.get('maths_ms_images', ())
+    review_only = mode == 'review' or (mode == 'source' and
+                                      not (ms_images and all(image for _, image in ms_images)))
+    answer_parts = question['parts'] if not review_only else [{
+        'label': '原卷作答', 'prompt': 'Record all blue answers and working, using any visible part labels.'
+    }]
     parts = [{'index': index, 'label': part['label'], 'prompt': part['prompt']}
-             for index, part in enumerate(question['parts'])]
+             for index, part in enumerate(answer_parts)]
     visual_content = paper_image_content(sheets)
     instructions = (
         'Read only blue handwritten student ink overlaid on black-and-white original exam pages. Never copy printed '
@@ -371,6 +409,13 @@ def grade_on_paper(question, sheets, pilot):
         content = [{'type': 'text', 'text': json.dumps({'parts_in_order': parts}, ensure_ascii=False)}, *visual_content]
         transcripts, unassigned = handwriting.request_model(
             key, instructions, content, 1900, validate=lambda result: paper_transcripts(result, len(parts)))
+        if review_only:
+            return {'question_id': question['id'], 'score': None, 'maximum': question['marks'],
+                    'needs_review': True, 'review_only': True,
+                    'review_reason': '官方评分依据待核对。请对照原卷、识别结果和评分标准复核。',
+                    'parts': [{'label': '原卷作答', 'score': None, 'maximum': question['marks'],
+                               'needs_review': True, 'answered': bool(transcripts),
+                               'transcription': transcripts.get(0, '')}]}
         if pilot:
             evaluation = handwriting.score_pilot_transcripts(key, pilot, {index + 1: value for index, value in transcripts.items()})
         else:
@@ -381,7 +426,7 @@ def grade_on_paper(question, sheets, pilot):
         return evaluation
 
 
-def paper_scores(response, maximums):
+def paper_scores(response, maximums, source=None):
     records = response.get('parts', response)
     expected = {str(index): index for index in maximums}
     if isinstance(records, dict) and records.keys() == expected.keys():
@@ -406,6 +451,13 @@ def paper_scores(response, maximums):
         if (type(review) is not bool or (not review and (type(score) is not int or not 0 <= score <= maximums[index]))
                 or not isinstance(feedback, str) or not feedback.strip()):
             raise handwriting.GradeError(502, '模型返回的分值或评语无效，请重新提交。')
+        if source and not review:
+            number, labels, pages = source
+            page = record.get('ms_page')
+            if (type(page) is not int or page not in pages or type(record.get('ms_question')) is not int
+                    or record['ms_question'] != number or record.get('ms_part') != labels[index]):
+                review = True
+                feedback = '需核对本小问对应的官方评分行。'
         marks[index] = {'needs_review': review, 'score': None if review else score, 'feedback': feedback.strip()}
     return marks
 
@@ -420,7 +472,7 @@ def score_transcripts(key, question, transcripts, *, visual_content=()):
                          'score': None if index in transcripts else 0})
     pending = [i for i in transcripts if not outcomes[i]['needs_review']]
     if pending:
-        rubric = [{'index': index, 'official_ms': part['rubric'], 'maximum': part['marks'],
+        rubric = [{'index': index, 'label': part['label'], 'official_ms': part['rubric'], 'maximum': part['marks'],
                    'student_transcription': transcripts.get(index, '')} for index, part in enumerate(question['parts'])]
         instructions = (
             f'Act as a {question.get("qualification", PAPER2.qualification)} examiner. '
@@ -436,6 +488,7 @@ def score_transcripts(key, question, transcripts, *, visual_content=()):
             '{"parts":[{"index":9,"score":1,"needs_review":false,"feedback":"公式正确。"}]}.'
         )
         maths_content = []
+        source = None
         if 'maths_ms_images' in question:
             instructions += (
                 ' In mathematics, read formulas and diagram conventions from the attached official mark-scheme images. '
@@ -450,6 +503,16 @@ def score_transcripts(key, question, transcripts, *, visual_content=()):
                         {'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,' + b64encode(image).decode('ascii'),
                                                           'detail': 'high'}},
                     ))
+            if question.get('grading_mode') == 'source':
+                pages = {page for page, image in question['maths_ms_images'] if image}
+                source = (question['number'], {i: part['label'] for i, part in enumerate(question['parts'])}, pages)
+                instructions += (
+                    f' The only eligible official scoring rows are for question {question["number"]}. '
+                    'For each part you can grade, include ms_page (integer page number from the MS images), '
+                    'ms_question (integer question number), and ms_part (the exact requested label, or 整题 for '
+                    'a question without parts). When the matching official scoring row or mark allocation is '
+                    'unclear, set needs_review true. Do not use rows for other questions or invent criteria.'
+                )
         content = json.dumps({'question': question['text'], 'parts': rubric, 'requested_indices': pending,
                               'official_marking_rules': question.get('marking_rules', ())}, ensure_ascii=False)
         if visual_content and question.get('question_source_mode') == 'SOURCE_IMAGE':
@@ -466,7 +529,7 @@ def score_transcripts(key, question, transcripts, *, visual_content=()):
             content = [{'type': 'text', 'text': content}, *visual_content, *maths_content]
         maximums = {index: outcomes[index]['maximum'] for index in pending}
         marks = handwriting.request_model(
-            key, instructions, content, 2400, validate=lambda response: paper_scores(response, maximums))
+            key, instructions, content, 2400, validate=lambda response: paper_scores(response, maximums, source))
         for index, mark in marks.items():
             outcomes[index].update(mark)
     review = any(part['needs_review'] for part in outcomes)

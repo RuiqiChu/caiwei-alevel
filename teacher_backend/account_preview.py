@@ -366,7 +366,7 @@ def preview_assets(site, paper2=None, paper2_workspace=None, bank=None, *, paper
             '      <button id="handwriting-open" class="secondary-button" type="button" '
             'aria-haspopup="dialog">AS Physics Paper 2</button>\n      <p id="account-sync-status"')
         dialog = (HERE / 'handwriting_preview.html').read_text(encoding='utf-8')
-        dialog = dialog.replace('{{grading_provider}}', handwriting_preview.grading_provider().name)
+        dialog = dialog.replace('{{grading_provider}}', handwriting_preview.MODELSCOPE.name)
         paper_dialog = paper2_preview.render_dialog(dialog, paper2)
         script = f'  <script src="{handwriting_preview.PAGE_PATH}" defer></script>\n'
         if bank:
