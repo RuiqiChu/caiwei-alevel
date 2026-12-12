@@ -214,7 +214,8 @@ def bank_response(handler, path, query, bank=None):
     if question and path == api + 'question':
         keys = ('id','year','season','component','number','marks','qp_file','qp_pages','qp_images','gradable','grading_mode')
         payload = {key: question[key] for key in keys}
-        for optional in ('answer_space_pages', 'qp_page_label', 'qp_source_pages', 'answer_sheet_pages', 'question_blocks'):
+        for optional in ('answer_mode', 'answer_space_pages', 'qp_page_label', 'qp_source_pages', 'answer_sheet_pages',
+                         'question_blocks'):
             if optional in question:
                 payload[optional] = question[optional]
         pad_sources = question['parts'] if question['gradable'] else question.get('answer_parts', question['parts'])
