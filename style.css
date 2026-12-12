@@ -387,7 +387,7 @@ button.daily-day{border-color:var(--line);background:#fafaf7}
 .classroom-paper-links {
   position: absolute;
   inset-inline: 0;
-  inset-block-start: 44px;
+  inset-block-start: 100%;
   display: flex;
   gap: 6px;
 }
@@ -475,6 +475,25 @@ button.daily-day{border-color:var(--line);background:#fafaf7}
   .classroom-subnav a {
     padding-inline: 8px;
     font-size: 13px;
+  }
+}
+
+@media (max-width: 600px) {
+  .classroom-nav:has(> details[data-subject="maths"][open]) {
+    padding-block-end: 84px;
+  }
+
+  .classroom-nav:has(> details[data-subject="maths"][open] .classroom-paper-menu[open]) {
+    padding-block-end: 134px;
+  }
+
+  .classroom-nav > details[data-subject="maths"][open] > .classroom-subnav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .classroom-nav > details[data-subject="maths"] .classroom-paper-menu summary {
+    white-space: normal;
   }
 }
 

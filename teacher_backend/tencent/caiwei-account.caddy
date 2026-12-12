@@ -1,7 +1,7 @@
-@classroomApp path / /index.html /app.js /account-ui.js /account-ui.css /teacher-preview.css /pages/*.html /paper2-bank.js /paper2-bank.css /api/account/* /api/paper2/* /paper2/bank-image/* /api/paper4/* /paper4/bank-image/* /api/physics-a2-paper4/* /physics/a2/paper4/image/* /api/maths-p1/* /api/maths-p3/* /api/maths-p4/* /maths/p1/image/* /maths/p3/image/* /maths/p4/image/*
+@classroomApp path / /index.html /app.js /account-ui.js /account-ui.css /teacher-preview.css /pages/*.html /paper2-bank.js /paper2-bank.css /api/account/* /api/paper2/* /paper2/bank-image/* /api/paper4/* /paper4/bank-image/* /api/physics-a2-paper4/* /physics/a2/paper4/image/* /api/maths-p1/* /api/maths-p3/* /api/maths-p4/* /maths/p1/image/* /maths/p3/image/* /maths/p4/image/* /api/chemistry-p4/* /chemistry/p4/image/*
 reverse_proxy @classroomApp 127.0.0.1:18991 {
 	header_up X-Caiwei-Client {http.request.remote.host}
 	transport http {
-		response_header_timeout 360s
+		response_header_timeout 450s
 	}
 }

@@ -345,6 +345,7 @@ class ProductionHandler(preview.PreviewHandler):
                                     'paper2': bool(self.server.written_ids[paper2_bank.PAPER2.bank_id]),
                                     'paper4': bool(self.server.written_ids.get(paper2_bank.PAPER4.bank_id)),
                                     'physicsA2Paper4': bool(self.server.written_ids.get(paper2_bank.A2_PHYSICS_PAPER4.bank_id)),
+                                    'chemistryPaper4': bool(self.server.written_ids.get(paper2_bank.CHEMISTRY_P4.bank_id)),
                                     'mathsPaper1': bool(self.server.written_ids.get('9709-paper1')),
                                     'mathsPaper3': bool(self.server.written_ids.get('9709-paper3')),
                                     'mathsPaper4': bool(self.server.written_ids.get('9709-paper4')),

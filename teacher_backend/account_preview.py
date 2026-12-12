@@ -320,8 +320,20 @@ def written_template(spec, *, sync_progress):
     return template
 
 
+def chemistry_preview_navigation(html, *, active=False):
+    chemistry_menu = re.compile(r'(?P<indent>^[ \t]*)<a href="(?:\./|\.\./)\?bank=0620" '
+                                r'data-site-bank="0620"[^>]*>IGCSE</a>', re.MULTILINE)
+    current = ' aria-current="page"' if active else ''
+    page = paper2_bank.CHEMISTRY_P4.page
+    return chemistry_menu.sub(lambda match: match[0] + '\n' + match['indent'] +
+                              f'<a href="{page}"{current}>IGCSE Paper 4</a>', html, count=1)
+
+
 def add_written_page(assets, site, spec, *, sync_progress):
     page_path = site / spec.page.lstrip('/')
+    local_chemistry = spec == paper2_bank.CHEMISTRY_P4 and not sync_progress and not page_path.is_file()
+    if local_chemistry:
+        page_path = site / paper2_bank.A2_PHYSICS_PAPER4.page.lstrip('/')
     if not page_path.is_file():
         return
     page = page_path.read_text('utf-8')
@@ -330,6 +342,9 @@ def add_written_page(assets, site, spec, *, sync_progress):
         raise ValueError(f'The published site lacks the practice placeholder for {spec.label}.')
     template = written_template(spec, sync_progress=sync_progress)
     page = marker.sub(lambda _: template, page, count=1)
+    if local_chemistry:
+        page = page.replace(paper2_bank.A2_PHYSICS_PAPER4.label, spec.label).replace(' aria-current="page"', '')
+        page = chemistry_preview_navigation(page, active=True)
     page = page.replace('</head>', '  <link rel="stylesheet" href="/paper2-bank.css">\n'
                         '  <script src="/paper2-bank.js" defer></script>\n</head>', 1)
     assets[spec.page] = 'text/html; charset=utf-8', page.encode('utf-8')
@@ -410,6 +425,8 @@ def preview_assets(site, paper2=None, paper2_workspace=None, bank=None, *, paper
     for written in (paper4, *extra_banks):
         if written:
             add_written_page(assets, site, written.spec, sync_progress=standalone_account_ui)
+    if paper2_bank.CHEMISTRY_P4.page in assets:
+        html = chemistry_preview_navigation(html)
     if not standalone_account_ui:
         html = replace_once(html, '<main>', '<main>\n' + controls)
     html = replace_once(html, '</head>', '  <link rel="stylesheet" href="/teacher-preview.css">\n</head>')
