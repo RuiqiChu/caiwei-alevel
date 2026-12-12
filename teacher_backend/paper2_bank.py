@@ -17,6 +17,9 @@ QUESTION_ID = re.compile(r'9702-20\d{2}-(?:FM|MJ|ON)-2[1-4]-Q\d{2}')
 IMAGE_FILE = re.compile(r'(?:qp|ms)-[1-9]\d{0,2}\.png')
 SEED = '9702-2025-MJ-24-Q01'
 MAX_REQUEST = 5 * (handwriting.MAX_IMAGE_BYTES * 4 // 3 + 128)
+MAX_TEXT_BYTES = 160 * 1024
+MAX_PART_TEXT = 12000
+MAX_ANSWER_TEXT = 32000
 VISUAL_ANSWER = re.compile(r'\b(?:draw|sketch|plot|shade)\b|\b(?:complete|mark|label)\b[^.\n]{0,110}'
                            r'\b(?:fig\.?|graph|curve|trace|axis|axes|diagram|circuit|grid|line|points?)\b', re.I)
 
@@ -51,6 +54,14 @@ CHEMISTRY_P4 = BankSpec(
     '/pages/chemistry-igcse-paper-4.html', 'Cambridge IGCSE Chemistry 0620 Theory (Extended)',
     'IGCSE Chemistry Paper 4', '0620', re.compile(r'0620-20\d{2}-(?:FM|MJ|ON)-4[1-3]-Q\d{2,}'),
     '/api/account/chemistry-p4-review/')
+ECONOMICS = (
+    BankSpec('9708-as-paper2', 'economics_9708_p2', '/api/economics-p2/', '/economics/p2/image/',
+             '/pages/economics-as-paper-2.html', 'Cambridge AS Economics 9708 Paper 2', 'AS Economics Paper 2',
+             '9708', re.compile(r'9708-20\d{2}-(?:FM|MJ|ON)-2[1-4]-Q\d{2,}'), '/api/account/economics-p2-review/'),
+    BankSpec('9708-a2-paper4', 'economics_9708_p4', '/api/economics-p4/', '/economics/p4/image/',
+             '/pages/economics-a2-paper-4.html', 'Cambridge A Level Economics 9708 Paper 4', 'A2 Economics Paper 4',
+             '9708', re.compile(r'9708-20\d{2}-(?:FM|MJ|ON)-4[1-4]-Q\d{2,}'), '/api/account/economics-p4-review/'),
+)
 MATHS_P1_ID = re.compile(r'9709-20\d{2}-(?:FM|MJ|ON)-1[1235]-Q\d{2}')
 MATHS_P3_ID = re.compile(r'9709-20\d{2}-(?:FM|MJ|ON)-(?:1[1235]|3[123])-Q\d{2}')
 MATHS_P4_ID = re.compile(r'9709-20\d{2}-(?:FM|MJ|ON)-4[1-5]-Q\d{2}')
@@ -66,7 +77,7 @@ MATHS = (
              '/api/account/maths-p3-review/', 'A2 Pure Mathematics 3 历年真题。归入 Topic 3.7 的旧卷向量题保留原 Paper 1 出处。'),
     MECHANICS,
 )
-EXTRA_WRITTEN_BANKS = (*MATHS, A2_PHYSICS_PAPER4, CHEMISTRY_P4)
+EXTRA_WRITTEN_BANKS = (*MATHS, A2_PHYSICS_PAPER4, CHEMISTRY_P4, *ECONOMICS)
 
 
 class Paper2Bank:
@@ -138,6 +149,9 @@ class Paper2Bank:
             ]
         if self.spec in MATHS:
             question.setdefault('answer_space_pages', question['qp_pages'])
+        if self.spec in ECONOMICS:
+            question.pop('answer_sheet_pages', None)
+            question['answer_mode'] = 'text'
         for role in ('qp', 'ms'):
             pages = question.get(role + '_image_pages', question[role + '_pages'])
             question[role + '_images'] = [f'{self.spec.image}{qid}/{role}-{page}.png' for page in pages]
@@ -200,7 +214,7 @@ def bank_response(handler, path, query, bank=None):
     if question and path == api + 'question':
         keys = ('id','year','season','component','number','marks','qp_file','qp_pages','qp_images','gradable','grading_mode')
         payload = {key: question[key] for key in keys}
-        for optional in ('answer_space_pages', 'qp_page_label', 'qp_source_pages'):
+        for optional in ('answer_space_pages', 'qp_page_label', 'qp_source_pages', 'answer_sheet_pages', 'question_blocks'):
             if optional in question:
                 payload[optional] = question[optional]
         pad_sources = question['parts'] if question['gradable'] else question.get('answer_parts', question['parts'])
@@ -238,20 +252,30 @@ def grade_request(handler, query, *, bank=None, before=None, after=None, recogni
         question = bank.question(params.get('id', [''])[0]) if bank else None
         if question is None:
             raise handwriting.GradeError(404, '找不到该题目。')
+        text_mode = question.get('answer_mode') == 'text'
+        if text_mode and recognize_only:
+            raise handwriting.GradeError(400, '请在文字答题区输入答案，再使用 AI 批改。')
         try:
             length = int(handler.headers.get('Content-Length', '0'))
-            if not 1 <= length <= MAX_REQUEST or handler.headers.get_content_type() != 'application/json':
+            limit = MAX_TEXT_BYTES if text_mode else MAX_REQUEST
+            if not 1 <= length <= limit or handler.headers.get_content_type() != 'application/json':
                 raise ValueError
             payload = json.loads(handler.rfile.read(length))
-            on_paper = isinstance(payload, dict)
-            sheets = (validate_paper_pages(payload, question['qp_pages']) if on_paper else
-                      validate_sheets(payload, len(question['parts'])))
+            if text_mode:
+                answers = validate_text_answers(payload, len(question['parts']))
+            else:
+                on_paper = isinstance(payload, dict)
+                sheets = (validate_paper_pages(payload, question.get('answer_sheet_pages', question['qp_pages'])) if on_paper else
+                          validate_sheets(payload, len(question['parts'])))
         except (ValueError, TypeError, UnicodeError):
+            if text_mode:
+                raise handwriting.GradeError(400, '文字答案为空、过长或小问格式无效。') from None
             raise handwriting.GradeError(400, '答题图片或小问格式无效。') from None
         providers = params.get('provider', [None])
         if providers not in ([None], [handwriting.PROVIDER_ID]):
             raise handwriting.GradeError(400, '本站已统一使用魔搭批改。请刷新题库页面后再试。')
-        if not on_paper and (recognize_only or question['grading_mode'] != 'score' or bank.spec == CHEMISTRY_P4):
+        if not text_mode and not on_paper and (recognize_only or question['grading_mode'] != 'score' or bank.spec == CHEMISTRY_P4
+                             or 'answer_sheet_pages' in question):
             raise handwriting.GradeError(400, '这道题请使用原卷答题区提交。')
         if not handwriting.configured_key():
             raise handwriting.GradeError(503, '魔搭批改暂不可用。')
@@ -261,7 +285,12 @@ def grade_request(handler, query, *, bank=None, before=None, after=None, recogni
             return handler.reply(200, {'question_id': question['id'], 'provider': handwriting.PROVIDER_ID,
                                        'pages': recognize_paper(sheets)})
         pilot = handler.server.paper2 if question['id'] == SEED else None
-        if on_paper:
+        if text_mode:
+            with grading_model() as key:
+                visuals = paper_image_content([(page, image) for page, url in zip(question['qp_pages'], question['qp_images'])
+                                               if (image := bank.image(url))], source_only=True)
+                evaluation = score_transcripts(key, question, answers, visual_content=visuals)
+        elif on_paper:
             if bank.spec in MATHS and question['grading_mode'] != 'review':
                 question['maths_ms_images'] = [
                     (page, bank.image(url))
@@ -288,6 +317,27 @@ def grade_request(handler, query, *, bank=None, before=None, after=None, recogni
         return handler.reply(200, evaluation)
     except handwriting.GradeError as error:
         return handler.reply(error.status, {'error': str(error)})
+
+
+def validate_text_answers(payload, count):
+    if not isinstance(payload, dict) or set(payload) != {'answers'}:
+        raise ValueError
+    rows = payload['answers']
+    if not isinstance(rows, list) or not 1 <= len(rows) <= count:
+        raise ValueError
+    answers = {}
+    for row in rows:
+        if not isinstance(row, dict) or set(row) != {'index', 'text'}:
+            raise ValueError
+        index, text = row['index'], row['text']
+        if (type(index) is not int or not 0 <= index < count or index in answers
+                or not isinstance(text, str) or len(text) > MAX_PART_TEXT or not text.strip()):
+            raise ValueError
+        text.encode('utf-8')
+        answers[index] = text.strip()
+    if sum(map(len, answers.values())) > MAX_ANSWER_TEXT:
+        raise ValueError
+    return answers
 
 
 def validate_sheets(payload, count):
@@ -368,11 +418,15 @@ def grade_question(question, sheets):
         return score_transcripts(key, question, transcripts)
 
 
-def paper_image_content(sheets, *, ink_only=False):
+def paper_image_content(sheets, *, ink_only=False, source_only=False):
     content = []
     for page, image in sheets:
-        caption = (f'Blue handwritten ink from exam page {page}.' if ink_only else
-                   f'Original question paper PDF page {page} with blue student ink.')
+        if source_only:
+            caption = f'Original question paper PDF page {page}, reference only.'
+        elif ink_only:
+            caption = f'Blue handwritten ink from exam page {page}.'
+        else:
+            caption = f'Original question paper PDF page {page} with blue student ink.'
         content.append({'type': 'text', 'text': caption})
         content.append({'type': 'image_url', 'image_url': {'url': 'data:image/png;base64,' + b64encode(image).decode('ascii'),
                                                           'detail': 'high'}})
@@ -431,10 +485,11 @@ def recognize_for_review(question, visual_content):
 
 def grade_on_paper(question, sheets, pilot):
     mode = question.get('grading_mode', 'score')
+    answer_booklet = 'answer_sheet_pages' in question
     ms_images = question.get('maths_ms_images', ())
     review_only = mode == 'review' or (mode == 'source' and
                                       not (ms_images and all(image for _, image in ms_images)))
-    visual_content = paper_image_content(sheets)
+    visual_content = paper_image_content(sheets, ink_only=answer_booklet)
     if review_only:
         return recognize_for_review(question, visual_content)
     parts = [{'index': index, 'label': part['label'], 'prompt': part['prompt']}
@@ -457,7 +512,13 @@ def grade_on_paper(question, sheets, pilot):
         'true only when you see additional blue answer ink that you cannot match to any listed part. Printed marks, '
         'missing pages and empty answer areas do not count as unassigned ink.'
     )
-    if 'answer_space_pages' in question:
+    if answer_booklet:
+        instructions += (
+            ' These Economics answers are written on separate answer-booklet pages. There are no printed '
+            'answer lines. Use the handwritten labels and the ordered prompts to allocate responses. Include all '
+            'paragraphs, labelled diagrams and pages of continuing work without shortening or correcting them.'
+        )
+    elif 'answer_space_pages' in question:
         instructions += (
             ' Also read all blue work in the ruled or blank area below the printed question. '
             'Use the student’s handwritten labels to match that work to the question parts.'
@@ -465,7 +526,8 @@ def grade_on_paper(question, sheets, pilot):
     with grading_model() as key:
         content = [{'type': 'text', 'text': json.dumps({'parts_in_order': parts}, ensure_ascii=False)}, *visual_content]
         transcripts, unassigned = handwriting.request_model(
-            key, instructions, content, 1900, validate=lambda result: paper_transcripts(result, len(parts)))
+            key, instructions, content, 4800 if answer_booklet else 1900,
+            validate=lambda result: paper_transcripts(result, len(parts)))
         if pilot:
             evaluation = handwriting.score_pilot_transcripts(key, pilot, {index + 1: value for index, value in transcripts.items()})
         else:
@@ -514,11 +576,12 @@ def paper_scores(response, maximums, source=None):
 
 def score_transcripts(key, question, transcripts, *, visual_content=()):
     outcomes = []
+    typed_answers = question.get('answer_mode') == 'text'
     chemistry_ms = question.get('chemistry_ms_images')
     visible_ms_pages = {page for page, image in (chemistry_ms or ()) if image}
     for index, part in enumerate(question['parts']):
         transcript = transcripts.get(index, '')
-        needs_review = index in transcripts and (not transcript or '[illegible]' in transcript.lower())
+        needs_review = index in transcripts and (not transcript or not typed_answers and '[illegible]' in transcript.lower())
         outcome = {'label': part['label'], 'transcription': transcript, 'needs_review': needs_review,
                    'answered': index in transcripts, 'maximum': part['marks'], 'points': [],
                    'score': None if index in transcripts else 0}
@@ -546,6 +609,16 @@ def score_transcripts(key, question, transcripts, *, visual_content=()):
         )
         ms_content = []
         source = None
+        if typed_answers:
+            instructions += (
+                ' For Economics level-based rubrics, select one applicable level per assessment objective and '
+                'apply its mark cap and any official shared maximum. Treat illustrative points and alternative '
+                'routes as alternatives where the scheme does. Keep knowledge, analysis and evaluation distinct. '
+                'The student supplied typed answers. Attached images are official question material only. '
+                'If marks require an actual student-drawn diagram, withhold those marks and grade the written evidence '
+                'using the official rubric. A typed description can earn only the marks the rubric awards for written '
+                'analysis. If missing question material or an indivisible criterion prevents reliable scoring, set needs_review true.'
+            )
         if 'maths_ms_images' in question:
             instructions += (
                 ' In mathematics, read formulas and diagram conventions from the attached official mark-scheme images. '
@@ -585,11 +658,12 @@ def score_transcripts(key, question, transcripts, *, visual_content=()):
         elif visual_content and chemistry_ms is not None and any(
                 question['parts'][index]['rubric'].get('visual_reference_required') for index in pending):
             instructions += (' Inspect the blue handwritten structures and notation on the answer images before scoring.')
-        elif visual_content and any(VISUAL_ANSWER.search(question['parts'][index]['prompt']) for index in pending):
+        elif not typed_answers and visual_content and any(
+                VISUAL_ANSWER.search(question['parts'][index]['prompt']) for index in pending):
             instructions += (' For a drawn answer, inspect the blue student ink on the attached original graph '
                              'or diagram before applying the rubric. Printed black lines are only the original '
                              'question. If the blue marks cannot be interpreted confidently, request review.')
-        else:
+        elif not typed_answers:
             visual_content = ()
         if visual_content or ms_content:
             content = [{'type': 'text', 'text': content}, *visual_content, *ms_content]

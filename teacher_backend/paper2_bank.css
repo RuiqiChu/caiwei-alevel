@@ -28,6 +28,17 @@
 }
 .p2-paper-sheet img { display: block; width: 100%; height: auto; pointer-events: none; }
 .p2-paper-answer-space { aspect-ratio: 4 / 3; }
+.p2-answer-sheet {
+  aspect-ratio: 22 / 29;
+  background: repeating-linear-gradient(to bottom, #fff 0 1.65rem, #e2eae5 1.65rem calc(1.65rem + 1px));
+}
+.p2-question-blocks p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.p2-text-answers label { display: block; margin: 1rem 0; font-weight: 600; }
+.p2-text-answers textarea {
+  display: block; width: 100%; box-sizing: border-box; margin-top: .4rem; padding: .75rem;
+  border: 1px solid #9cae9f; border-radius: .45rem; font: inherit; font-weight: normal; resize: vertical;
+}
+.p2-text-answers textarea:focus-visible { outline: 2px solid #3c6551; outline-offset: 2px; }
 .p2-paper-sheet canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
 .p2-paper-pages[data-tool="browse"] canvas { pointer-events: none; }
 .p2-notes textarea { display: block; width: 100%; box-sizing: border-box; margin: .5rem 0; }

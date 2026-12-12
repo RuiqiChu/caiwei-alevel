@@ -315,7 +315,9 @@
   }
 
   function createWorksheet(question, draft) {
-    const section = element('section', '', {class: 'p2-worksheet', 'aria-label': '原卷答题区'});
+    const answerSheets = question.answer_sheet_pages;
+    const pageLabel = answerSheets ? '答题纸' : question.qp_page_label || '原卷';
+    const section = element('section', '', {class: 'p2-worksheet', 'aria-label': `${pageLabel}答题区`});
     const toolbar = element('div', '', {class: 'p2-toolbar p2-paper-tools', 'aria-label': '手写工具'});
     const viewport = element('div', '', {class: 'p2-paper-viewport'});
     const pages = element('div', '', {class: 'p2-paper-pages'});
@@ -369,7 +371,7 @@
     selectTool(tool);
     undo.disabled = !history.length;
     const zoomLabel = element('label', '缩放 ');
-    const zoom = element('select', '', {'aria-label': '原卷缩放'});
+    const zoom = element('select', '', {'aria-label': `${pageLabel}缩放`});
     for (const [value, label] of [['100','适合宽度'],['125','125%'],['150','150%'],['200','200%']]) {
       zoom.append(element('option', label, {value}));
     }
@@ -379,13 +381,11 @@
     viewport.append(pages);
     section.append(toolbar, viewport);
 
-    const pageLabel = question.qp_page_label || '原卷';
-    question.qp_images.forEach((url, i) => {
-      const page = question.qp_pages[i];
-      const extraSpace = question.answer_space_pages?.includes(page);
+    function addBoard(page, url) {
+      const extraSpace = url && question.answer_space_pages?.includes(page);
       const frame = element('div', '', {class: 'p2-paper-sheet'});
       frame.addEventListener('contextmenu', event => event.preventDefault());
-      const image = element('img', '', {src: url, alt: `${pageLabel}题面 · 第 ${page} 页`, draggable: 'false'});
+      const image = url ? element('img', '', {src: url, alt: `${pageLabel}题面 · 第 ${page} 页`, draggable: 'false'}) : null;
       const canvas = element('canvas', '', {'aria-label': `在${pageLabel}第 ${page} 页书写`, 'data-paper-page': page});
       const board = {page, image, canvas, ctx: canvas.getContext('2d'), ready: false};
       boards.set(page, board);
@@ -397,18 +397,20 @@
           undo.disabled = false;
         }, 'text-button'));
       pages.append(pageHeading, frame);
-      frame.append(image, canvas);
+      if (image) frame.append(image);
+      else frame.classList.add('p2-answer-sheet');
+      frame.append(canvas);
       if (extraSpace) {
         frame.append(element('div', '', {class: 'p2-paper-answer-space', 'aria-hidden': 'true'}));
       }
       function initialize() {
-        canvas.width = image.naturalWidth;
-        canvas.height = image.naturalHeight + (extraSpace ? Math.round(image.naturalWidth * .75) : 0);
+        canvas.width = image?.naturalWidth ?? 1100;
+        canvas.height = (image?.naturalHeight ?? 1450) + (extraSpace ? Math.round(canvas.width * .75) : 0);
         board.ready = canvas.width > 0 && canvas.height > 0;
         repaint(page);
       }
-      image.addEventListener('load', initialize, {once: true});
-      if (image.complete && image.naturalWidth) initialize();
+      image?.addEventListener('load', initialize, {once: true});
+      if (!image || (image.complete && image.naturalWidth)) initialize();
 
       function position(event) {
         const rect = canvas.getBoundingClientRect();
@@ -441,7 +443,22 @@
       canvas.addEventListener('pointerup', finish);
       canvas.addEventListener('pointercancel', finish);
       canvas.addEventListener('lostpointercapture', finish);
-    });
+    }
+
+    if (answerSheets) {
+      const writtenPages = Math.max(1, ...history.map(stroke => stroke.page));
+      answerSheets.slice(0, writtenPages).forEach(page => addBoard(page));
+      const addPage = button('添加答题纸', () => {
+        const next = answerSheets[boards.size];
+        if (next === undefined) return;
+        addBoard(next);
+        addPage.hidden = boards.size >= answerSheets.length;
+      });
+      addPage.hidden = boards.size >= answerSheets.length;
+      section.append(addPage);
+    } else {
+      question.qp_images.forEach((url, i) => addBoard(question.qp_pages[i], url));
+    }
 
     function markedBoards() {
       return [...boards.values()].filter(({ready, canvas, ctx}) => {
@@ -462,7 +479,7 @@
           const ctx = paper.getContext('2d', {alpha: false});
           ctx.fillStyle = '#fff';
           ctx.fillRect(0, 0, paper.width, paper.height);
-          if (operation === 'grade') ctx.drawImage(image, 0, 0, paper.width, Math.round(image.naturalHeight * scale));
+          if (operation === 'grade' && image) ctx.drawImage(image, 0, 0, paper.width, Math.round(image.naturalHeight * scale));
           ctx.drawImage(canvas, 0, 0, paper.width, paper.height);
           const png = paper.toDataURL('image/png').split(',')[1];
           if (png.length <= maxEncoded) return {page, png};
@@ -479,7 +496,35 @@
     return {section, markedBoards, submission};
   }
 
-  function feedback(result) {
+  function createTextWorksheet(question, draft) {
+    const section = element('section', '', {class: 'p2-worksheet p2-text-answers', 'aria-label': '文字答题区'});
+    section.append(element('h3', '文字答题区'), element('p', '按小问输入答案。需要作图时，可用文字说明坐标、曲线移动和标注，图形得分请对照官方评分标准。'));
+    draft.answers ??= [];
+    const fields = question.parts.map((part, index) => {
+      const label = element('label', `${part.label} · ${part.marks} 分`);
+      const input = element('textarea', '', {rows: part.marks >= 12 ? '8' : '4', maxlength: '12000', lang: 'en'});
+      input.value = draft.answers[index] ?? '';
+      input.addEventListener('input', () => { draft.answers[index] = input.value; });
+      label.append(input);
+      section.append(label);
+      return input;
+    });
+    function markedBoards() {
+      return fields.map((field, index) => ({index, text: field.value.trim()})).filter(answer => answer.text);
+    }
+    function submission(answers, operation) {
+      if (answers.reduce((total, answer) => total + answer.text.length, 0) > 32000) {
+        throw new Error('本题答案总长度最多为 32,000 字符。');
+      }
+      const params = new URLSearchParams({id: question.id, provider: 'modelscope'});
+      return request(api + operation + '?' + params, {
+        method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({answers}),
+      });
+    }
+    return {section, markedBoards, submission};
+  }
+
+  function feedback(result, textMode) {
     const panel = element('div', '', {class: 'p2-feedback'});
     panel.append(element('h3', result.needs_review ? 'AI 批改 · 待复核' : `AI 批改 · ${result.score} / ${result.maximum} 分`));
     if (result.provider === 'modelscope') panel.append(element('p', '魔搭批改', {class: 'p2-caption'}));
@@ -487,7 +532,7 @@
     for (const part of result.parts) {
       const score = part.needs_review ? '待复核' : `${part.score} / ${part.maximum} 分`;
       panel.append(element('p', `${part.label} · ${score}${part.answered ? '' : ' · 未作答'}`));
-      if (part.transcription) panel.append(element('p', `识别结果 ${part.transcription}`));
+      if (part.transcription) panel.append(element('p', `${textMode ? '提交答案' : '识别结果'} ${part.transcription}`));
       if (part.feedback) panel.append(element('p', part.feedback));
       for (const point of part.points || []) panel.append(element('p', `${point.code} · ${point.reason}`));
     }
@@ -499,7 +544,7 @@
     if (selected?.id !== question.id) return;
     const solution = draft.solution;
     target.replaceChildren();
-    if (draft.result) target.append(feedback(draft.result));
+    if (draft.result) target.append(feedback(draft.result, question.answer_mode === 'text'));
     target.append(element('h3', 'Syllabus topics', {lang: 'en'}));
     const topicList = element('ul');
     for (const topic of solution.topics) {
@@ -627,11 +672,12 @@
       if (index > 0) navigation.append(button('试卷上一题', () => openQuestion(paper[index - 1])));
       if (index + 1 < paper.length) navigation.append(button('试卷下一题', () => openQuestion(paper[index + 1])));
     }
-    const worksheet = createWorksheet(question, draft);
+    const textMode = question.answer_mode === 'text';
+    const worksheet = textMode ? createTextWorksheet(question, draft) : createWorksheet(question, draft);
     const syncProgress = accountRole === 'student';
     const canGrade = !syncEnabled || syncProgress || accountRole === 'teacher';
     const answer = element('section');
-    if (!question.gradable) answer.append(element('p', '评分依据待复核，可先查看笔迹识别全文。'));
+    if (!question.gradable) answer.append(element('p', textMode ? '评分依据待复核，可先查看官方评分标准。' : '评分依据待复核，可先查看笔迹识别全文。'));
     const actions = element('div', '', {class: 'p2-toolbar'});
     const message = element('p', '', {role: 'status'});
     const solution = element('section', '', {class: 'p2-solution', 'aria-label': '批改与评分标准'});
@@ -640,8 +686,9 @@
       transcription.hidden = !draft.transcription;
       if (!draft.transcription) return;
       transcription.replaceChildren(element('h3', '笔迹识别全文'));
+      const pageLabel = question.answer_sheet_pages ? '答题纸' : question.qp_page_label || '原卷';
       for (const {page, transcription: text} of draft.transcription) {
-        transcription.append(element('h4', `${question.qp_page_label || '原卷'}第 ${page} 页`),
+        transcription.append(element('h4', `${pageLabel}第 ${page} 页`),
           element('p', text || '本页未识别到笔迹。'));
       }
     };
@@ -679,11 +726,12 @@
         }
         if (sending || !provider?.available) return;
         const marked = worksheet.markedBoards();
-        if (!marked.length) { message.textContent = '请先在原卷上作答。'; return; }
+        if (!marked.length) { message.textContent = '请先在答题区作答。'; return; }
         sending = true;
         paintGrade();
         const recognizeOnly = operation === 'recognize';
-        message.textContent = recognizeOnly ? '正在逐页识别手写答案…' : '正在识别手写答案并按评分标准批改…';
+        message.textContent = textMode ? '正在按评分标准批改文字答案…'
+          : recognizeOnly ? '正在逐页识别手写答案…' : '正在识别手写答案并按评分标准批改…';
         try {
           const result = await worksheet.submission(marked, operation);
           if (recognizeOnly) {
@@ -711,12 +759,15 @@
         recognize.hidden = authorize;
         grade.disabled = sending || (!authorize && !provider?.available);
         recognize.disabled = sending || !provider?.available;
+        const gradePages = question.answer_sheet_pages ? '答题纸页面' : '带笔迹的原卷页面';
         disclosure.textContent = loading ? '正在连接魔搭…' : provider?.available
-          ? `识别笔迹会把蓝色笔迹发送给${provider.name}。AI 批改会提交带笔迹的原卷页面。${resultNote}`
+          ? (textMode ? `AI 批改会把输入的答案发送给${provider.name}。${resultNote}`
+            : `识别笔迹会把蓝色笔迹发送给${provider.name}。AI 批改会提交${gradePages}。${resultNote}`)
           : '魔搭暂不可用。';
       }
       if (embedded) refreshEmbedGrade = paintGrade;
-      actions.append(recognize, grade);
+      if (!textMode) actions.append(recognize);
+      actions.append(grade);
       answer.append(disclosure);
       paintGrade();
       gradingOption.then(option => {
@@ -730,6 +781,17 @@
     const sourcePages = question.qp_source_pages ? ` · 原卷第 ${question.qp_source_pages.join('、')} 页` : '';
     viewer.replaceChildren(navigation, element('h2', `${title(question)} · ${question.marks} 分`),
       element('p', question.qp_file + sourcePages, {class: 'p2-caption'}), worksheet.section, answer, notesAndDifficulty(question));
+    if (textMode || question.answer_sheet_pages) {
+      const prompt = element('section', '', {class: 'p2-question-blocks', 'aria-label': '题面', lang: 'en'});
+      if (question.qp_images.length) prompt.append(figures(question.qp_images, question.qp_pages, '原卷'));
+      for (const block of question.question_blocks ?? []) {
+        const suffix = Number.isInteger(block.marks) ? ` [${block.marks}]` : '';
+        const prefix = block.label ? `${block.label} ` : '';
+        prompt.append(element('p', prefix + block.text + suffix));
+      }
+      worksheet.section.before(prompt);
+      if (!textMode) worksheet.section.before(element('p', '请在答题纸标明小问编号。需要续写时可添加答题纸。'));
+    }
     if (draft.solution) showSolution(question, solution, draft, manualScore);
     else if (syncProgress && completed.has(question.id)) {
       request(`${api}progress?id=${question.id}`).then(saved => {
