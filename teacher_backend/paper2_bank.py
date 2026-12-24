@@ -54,6 +54,11 @@ CHEMISTRY_P4 = BankSpec(
     '/pages/chemistry-igcse-paper-4.html', 'Cambridge IGCSE Chemistry 0620 Theory (Extended)',
     'IGCSE Chemistry Paper 4', '0620', re.compile(r'0620-20\d{2}-(?:FM|MJ|ON)-4[1-3]-Q\d{2,}'),
     '/api/account/chemistry-p4-review/')
+CHEMISTRY_P6 = BankSpec(
+    '0620-paper6', 'chemistry_0620_p6', '/api/chemistry-p6/', '/chemistry/p6/image/',
+    '/pages/chemistry-igcse-paper-6.html', 'Cambridge IGCSE Chemistry 0620 Alternative to Practical',
+    'IGCSE Chemistry Paper 6', '0620', re.compile(r'0620-20\d{2}-(?:FM|MJ|ON)-6[123]-Q\d{2,}'),
+    '/api/account/chemistry-p6-review/')
 ALEVEL_CHEMISTRY = (
     BankSpec('9701-as-paper2', 'chemistry_9701_p2', '/api/chemistry-9701-p2/', '/chemistry/9701/p2/image/',
              '/pages/chemistry-as-paper-2.html', 'Cambridge AS Chemistry 9701 Paper 2', 'AS Chemistry Paper 2',
@@ -106,7 +111,8 @@ IGCSE_MATHS = tuple(
     for code, stream, label, numbers in (('0580','extended','Extended Maths',(2,4)),
                                          ('0606','additional','Additional Maths',(1,2))) for n in numbers
 )
-EXTRA_WRITTEN_BANKS = (*MATHS, A2_PHYSICS_PAPER4, CHEMISTRY_P4, *ALEVEL_CHEMISTRY, *ECONOMICS, *FURTHER_MATHS, *IGCSE_MATHS)
+EXTRA_WRITTEN_BANKS = (*MATHS, A2_PHYSICS_PAPER4, CHEMISTRY_P4, CHEMISTRY_P6, *ALEVEL_CHEMISTRY,
+                       *ECONOMICS, *FURTHER_MATHS, *IGCSE_MATHS)
 
 
 class Paper2Bank:
@@ -315,7 +321,7 @@ def grade_request(handler, query, *, bank=None, before=None, after=None, recogni
         if providers not in ([None], [handwriting.PROVIDER_ID]):
             raise handwriting.GradeError(400, '本站已统一使用魔搭批改。请刷新题库页面后再试。')
         if not text_mode and not on_paper and (recognize_only or image_mode or question['grading_mode'] != 'score'
-                             or bank.spec in (CHEMISTRY_P4, *ALEVEL_CHEMISTRY)
+                             or bank.spec in (CHEMISTRY_P4, CHEMISTRY_P6, *ALEVEL_CHEMISTRY)
                              or 'answer_sheet_pages' in question):
             raise handwriting.GradeError(400, '这道题请使用原卷答题区提交。')
         if not handwriting.configured_key():
@@ -339,7 +345,11 @@ def grade_request(handler, query, *, bank=None, before=None, after=None, recogni
                     (page, bank.image(url))
                     for page, url in zip(question.get('ms_image_pages', question['ms_pages']), question['ms_images'])
                 ]
-            if bank.spec == CHEMISTRY_P4:
+            if bank.spec in (CHEMISTRY_P4, CHEMISTRY_P6):
+                if bank.spec == CHEMISTRY_P6:
+                    for part in question['parts']:
+                        rubric = part['rubric']
+                        rubric['visual_reference_required'] = bool(rubric.get('visual_description'))
                 required = {page for part in question['parts'] if part['rubric'].get('visual_reference_required')
                             for page in part['rubric']['ms_pdf_pages']}
                 question['chemistry_ms_images'] = [

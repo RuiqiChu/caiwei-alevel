@@ -119,7 +119,8 @@ def rubric_parts(question, ms_id, ms_pages):
         parent = parts.get(part['parent_part_id'])
         prompt = '\n'.join(text for text in (
             parent['prompt_en'] if parent else '', part['prompt_en']) if text)
-        label = ''.join(f'({component})' for component in part['printed_path'].split('.'))
+        label = (''.join(f'({component})' for component in part['printed_path'].split('.'))
+                 if 'printed_path' in part else part['label'] or '整题')
         result.append({'label': label, 'part_id': part['part_id'], 'marks': official['marks_max'],
                        'prompt': prompt, 'rubric': official})
     if not result or sum(part['marks'] for part in result) != question['marks_total']:
@@ -130,7 +131,7 @@ def rubric_parts(question, ms_id, ms_pages):
 def full_pages(question, role, catalog, capture_index, handoff, target, db, *, review=False, private_pages=()):
     qid = question['question_id']
     source = question['source']
-    pages = source[role + '_pdf_pages']
+    pages = capture_pages(source, role)
     paths = question['question_capture_paths' if role == 'qp' else 'mark_scheme_capture_paths']
     aid = source[role + '_asset_id']
     if not pages or len(set(pages)) != len(pages) or len(pages) != len(paths):
@@ -160,6 +161,11 @@ def full_pages(question, role, catalog, capture_index, handoff, target, db, *, r
     return visible
 
 
+def capture_pages(source, role):
+    pages = source[role + '_pdf_pages']
+    return pages + source.get('supporting_qp_pdf_pages', []) if role == 'qp' else pages
+
+
 def review_record(question, source, assets, topics, issues):
     if not issues:
         raise ValueError(f'Pending review question lacks an audit reason: {question["question_id"]}')
@@ -169,16 +175,15 @@ def review_record(question, source, assets, topics, issues):
         'component': str(question['component_code']), 'number': question['original_question_number'],
         'marks': question['marks_total'], 'qp_file': assets[source['qp_asset_id']]['original_filename'],
         'ms_file': assets[source['ms_asset_id']]['original_filename'],
-        'qp_pages': source['qp_pdf_pages'], 'ms_pages': source['ms_pdf_pages'],
+        'qp_pages': capture_pages(source, 'qp'), 'ms_pages': source['ms_pdf_pages'],
         'topics': [{'code': code, 'title': topics[code]['label_en']} for code in codes if code in topics],
         'issues': [{'reason': issue['description_cn'], 'next_step': issue['next_step_cn']} for issue in issues],
         'classification_note': question['classification_note_cn'],
     }
 
 
-def import_bank(workspace, output):
-    handoff = (workspace / HANDOFF).resolve(strict=True)
-    manifest = read_json(handoff / 'manifest.json')
+def build_verified_bank(handoff, output, manifest, evidence, *, question_pattern=QUESTION,
+                        paper_number='4', public_reference_pages=()):
     questions = indexed(read_json(handoff / 'questions.json'), 'question_id')
     assets = indexed(manifest['assets'], 'asset_id')
     topics = indexed(read_json(handoff / 'syllabus_topics.json'), 'reference_code')
@@ -190,7 +195,7 @@ def import_bank(workspace, output):
         issues[issue['question_id']].append(issue)
     private_pages = {(capture['source_asset_id'], capture['source_pdf_page']) for capture in captures.values()
                      if questions[capture['question_id']]['delivery_status'] == 'NEEDS_REVIEW'}
-    evidence = verified_sources(workspace, assets)
+    private_pages.difference_update(public_reference_pages)
     if output.exists():
         raise FileExistsError(f'Build into a new destination: {output}')
     output.parent.mkdir(parents=True, exist_ok=True)
@@ -211,9 +216,9 @@ def import_bank(workspace, output):
             ])
             paper_sources = {}
             for qid, question in questions.items():
-                match = QUESTION.fullmatch(qid)
+                match = question_pattern.fullmatch(qid)
                 status = question['delivery_status']
-                if not match or status not in STATUS or str(question['paper_number']) != '4':
+                if not match or status not in STATUS or str(question['paper_number']) != paper_number:
                     raise ValueError(f'Unexpected paper question: {qid}')
                 year, session, component, number = match.groups()
                 if (int(year), session, component, int(number)) != (
@@ -249,7 +254,7 @@ def import_bank(workspace, output):
                 body = dict(id=qid, year=int(year), season=SEASONS[session], component=component,
                             number=int(number), marks=question['marks_total'], text=wording,
                             qp_file=assets[qp_id]['original_filename'], ms_file=assets[ms_id]['original_filename'],
-                            qp_pages=source['qp_pdf_pages'], ms_pages=source['ms_pdf_pages'],
+                            qp_pages=capture_pages(source, 'qp'), ms_pages=source['ms_pdf_pages'],
                             syllabus_version=question['syllabus_version_id'],
                             topics=[{'code': code, 'title': topics[code]['label_en'],
                                      'role': 'PRIMARY' if i == 0 else 'SECONDARY'} for i, code in enumerate(codes)],
@@ -282,6 +287,13 @@ def import_bank(workspace, output):
         (target / 'import_report.json').write_text(json.dumps(stats, indent=2) + '\n', encoding='utf-8')
         os.rename(target, output)
     print(json.dumps(stats, ensure_ascii=False))
+
+
+def import_bank(workspace, output):
+    handoff = (workspace / HANDOFF).resolve(strict=True)
+    manifest = read_json(handoff / 'manifest.json')
+    evidence = verified_sources(workspace, indexed(manifest['assets'], 'asset_id'))
+    build_verified_bank(handoff, output, manifest, evidence)
 
 
 if __name__ == '__main__':
