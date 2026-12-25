@@ -1138,3 +1138,56 @@ html:not(.practice) .classroom-acknowledgements { border-top: 0; }
   .home-labs ul { grid-template-columns: minmax(0, 1fr); }
   .home-labs ul { gap: 26px; }
 }
+/* 9702 solutions begin */
+.physics-solution {
+  margin: 14px 0 6px; color: #203b37; font-size: 15px; font-weight: 400;
+  text-align: left; line-height: 1.85; min-width: 0; letter-spacing: normal;
+}
+.physics-solution summary {
+  display: inline-flex; align-items: center; gap: 13px; cursor: pointer; list-style: none;
+  border: 1px solid #a6c9b8; border-radius: 7px; background: #edf6f0; color: #175544;
+  padding: 7px 15px; font-size: 14px; font-weight: 600; min-height: 42px;
+}
+.physics-solution summary::-webkit-details-marker {display:none}
+.physics-solution summary:hover {background:#e0f1e7}
+.physics-solution summary:focus-visible {outline: 3px solid #49896f; outline-offset: 2px}
+.physics-solution summary::after {
+  content:''; width:7px; height:7px; border:solid currentColor; border-width:0 1.5px 1.5px 0;
+  transform:translateY(-2px) rotate(45deg)
+}
+.physics-solution[open] summary::after {transform:translateY(2px) rotate(225deg)}
+.solution-content {margin-top:12px; padding:20px 22px; background:#fff; border:1px solid #cedfd4; border-radius:10px; overflow-wrap:anywhere}
+.solution-meta {display:flex; gap:4px 12px; flex-wrap:wrap; justify-content:space-between; color:#486d5c; font-size:12px; font-weight:600}
+.solution-body h3 {margin:7px 0 9px; font-size:20px; line-height:1.5; color:#164f40; font-weight:700; text-wrap:balance}
+.solution-body h4 {margin:18px 0 8px; font-size:15px; color:#164f40}
+.solution-body p {margin:0; line-height:inherit; color:inherit; font-size:inherit}
+.solution-body :is(p,li,dd) {text-wrap:pretty}
+.solution-body .solution-equation .solution-unit {font-style:normal}
+.solution-equation .solution-unit:not(:first-child) {padding-left:.13em}
+.solution-body .solution-lead {color:#405955}
+.solution-steps {list-style:none; padding:0; margin:16px 0; counter-reset:step}
+.solution-steps li {position:relative; padding-left:32px; margin:12px 0; counter-increment:step}
+.solution-steps li::before,.solution-options dt {
+  display:grid; place-items:center; width:23px; height:23px; border-radius:50%;
+  background:#e5f1ea; color:#235e4d; font:600 13px/1 Arial,sans-serif;
+}
+.solution-steps li::before {position:absolute; left:0; top:2px; content:counter(step)}
+.solution-equation {margin:10px 0 2px; padding:12px 8px; background:#f5f8f6; border-radius:6px; text-align:center; overflow-x:auto; font-size:19px; color:#142e29}
+.solution-equation math {math-style:normal; white-space:nowrap; font-family:'Cambria Math','STIX Two Math',math}
+.solution-equation .math-variable {font-style:italic}
+.solution-options {margin:0; font-size:14px}
+.solution-options>div {display:grid; grid-template-columns:23px minmax(0,1fr); gap:9px; padding:9px 8px; border-top:1px solid #e6ede9}
+.solution-options dd {margin:0}
+.solution-options dt {background:#edf0f2; color:#435855; margin-top:1px}
+.solution-options .solution-picked {background:#fff6eb; color:#734021}
+.solution-picked dt {background:#f4dfc9; color:#80451c}
+.solution-tip {padding:12px 15px; border-left:3px solid #b48b44; background:#fcf8ee; color:#624a25; font-size:14px; margin:14px 0}
+.solution-source {display:block; color:#536d65; font-size:12px; line-height:1.6}
+@media(max-width:600px) {
+  .solution-content {padding:14px 12px}
+  .solution-steps li {padding-left:27px}
+  .solution-equation {margin-left:-27px; font-size:16px}
+  .solution-body h3 {font-size:18px}
+}
+@media print {.physics-solution {display:none!important}}
+/* 9702 solutions end */

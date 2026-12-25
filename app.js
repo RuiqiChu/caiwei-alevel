@@ -2516,6 +2516,7 @@ function createStudyController(chapterTitles){
     result.textContent=reveal
       ? `${option?option===question.correct_option?'回答正确':'回答错误':'未作答'} · 标准答案 ${question.correct_option}`
       : option?`已选择 ${option}`:'';
+    physicsSolutions.mount('study', reveal ? question : null, option);
     const topics=$('study-topics');
     topics.replaceChildren();
     if(reveal&&option){
@@ -3614,7 +3615,7 @@ async function loadList({scroll=false,remember=true}={}){
   try{
     const items=!skip&&params.size===1&&allQuestions?allQuestions:(await api('/api/questions?'+params)).items;
     if(sequence!==state.listSequence)return;
-    state.directory=items;renderDirectory();
+    state.directory=physicsSolutions.sortPaper(items, search);renderDirectory();
     if(!state.items.length){
       ++state.detailSequence;state.selected=null;state.detail=null;resetPractice();showEmptyState(true);return;
     }
@@ -4179,7 +4180,130 @@ function canPractice(){
   const d=state.detail;
   return Boolean(d?.status==='included'&&d.question_id===state.selected&&/^[ABCD]$/.test(d.correct_option));
 }
+/* 9702 solutions begin */
+// Chinese teaching notes are separate from the official key and only fetched on demand.
+const physicsSolutions = (() => {
+  const papers = {"9702-2025-ON-11": "./data/explanations/9702.2025.ON.11.json?v=ec3dd33b04ba8c51"};
+  const cache = new Map();
+  const el = (tag, cls, text) => {
+    const node = document.createElement(tag);
+    if (cls) node.className = cls;
+    if (text) node.textContent = text;
+    return node;
+  };
+  function fetchPaper(file) {
+    if (!cache.has(file)) {
+      const request = fetch(new URL(file, document.baseURI)).then(response => {
+        if (!response.ok) throw new Error('Lesson file unavailable');
+        return response.json();
+      }).catch(error => { cache.delete(file); throw error; });
+      cache.set(file, request);
+    }
+    return cache.get(file);
+  }
+  function render(lesson, choice, id) {
+    const body = el('div', 'solution-body');
+    const meta = el('div', 'solution-meta');
+    meta.append(el('span', '', '考点 ' + lesson.objective), el('span', '', '采薇课堂 · 中文解析'));
+    const title = el('h3', '', lesson.title);
+    body.append(meta, title, el('p', 'solution-lead', lesson.lead));
+    const list = el('ol', 'solution-steps');
+    for (const step of lesson.steps) {
+      const line = el('li', '', step.text);
+      for (const math of step.equations) {
+        const block = el('div', 'solution-equation');
+        appendRuns(block, [{math}]);
+        block.firstChild.setAttribute('displaystyle','true');
+        // Keep SI unit symbols upright, including those immediately following a number.
+        for (const node of block.querySelectorAll('mi')) {
+          const unit = /^(kg|s|m|W|N|V|J|Ω)$/.test(node.textContent);
+          const prev = node.previousElementSibling;
+          if (unit && (prev?.localName === 'mn' || prev?.localName === 'mfrac' ||
+              prev?.textContent === ')' || prev?.classList.contains('solution-unit') ||
+              node.textContent === 'kg' || (node.parentElement.localName === 'msup' && /^(s|m)$/.test(node.textContent)))) {
+            node.classList.add('solution-unit');
+            node.setAttribute('mathvariant','normal');
+          }
+        }
+        line.append(block);
+      }
+      list.append(line);
+    }
+    body.append(list, el('h4', '', '逐项辨析'));
+    const options = el('dl', 'solution-options');
+    for (const [letter, reason] of Object.entries(lesson.other)) {
+      const row = el('div', choice === letter ? 'solution-picked' : '');
+      const label = el('dt','',letter);
+      const desc = el('dd','',reason);
+      if (choice === letter) desc.prepend(el('strong','','你的选择 · '));
+      row.append(label, desc);
+      options.append(row);
+    }
+    const tip = el('div','solution-tip');
+    tip.append(el('strong','','易错提醒'), el('p','',lesson.tip));
+    body.append(options, tip, el('small','solution-source',id + ' · 原卷第 ' + lesson.qp +
+      ' 页 · MS 第 ' + lesson.ms + ' 页仅提供答案。解析由采薇课堂编写。'));
+    return body;
+  }
+  function mount(mode, question, choice) {
+    const slotId = mode + '-solution';
+    document.getElementById(slotId)?.remove();
+    if (pageBank !== '9702-as' || !question || question.project_review) return;
+    const id = question.question_id;
+    const file = papers[id.split('-Q')[0]];
+    if (!file) return;
+    const panel = el('details','physics-solution');
+    panel.id = slotId;
+    panel.lang = 'zh-CN';
+    const summary = el('summary','', '查看解析');
+    const content = el('div','solution-content');
+    panel.append(summary,content);
+    if (mode === 'practice') $('answer-result').append(panel);
+    else $('study-feedback').after(panel);
+    let loading = false;
+    panel.addEventListener('toggle', async () => {
+      summary.textContent = panel.open ? '收起解析' : '查看解析';
+      if (!panel.open || loading || content.firstElementChild) return;
+      loading = true;
+      content.textContent = '正在加载解析…';
+      try {
+        const lesson = (await fetchPaper(file))[id];
+        if (!panel.isConnected) return;
+        if (!lesson || lesson.answer !== question.correct_option ||
+            lesson.content_sha256 !== question.content_sha256 ||
+            lesson.objective !== question.primary_objective) {
+          content.textContent = '解析与当前题目版本不匹配，暂不展示。';
+          return;
+        }
+        content.replaceChildren(render(lesson, choice, id));
+        if (typeof fitMath === 'function') {
+          requestAnimationFrame(() => { if (panel.isConnected && panel.open) fitMath(content); });
+        }
+      } catch {
+        content.textContent = '解析暂时无法读取。请收起后重试。';
+      } finally { loading = false; }
+    });
+  }
+  function openPaper() {
+    if (pageBank !== '9702-as') return;
+    const params = new URLSearchParams(location.search);
+    const paper = params.get('paper');
+    if (!Object.hasOwn(papers, paper)) return;
+    $('search').value = paper;
+    const selected = paper + '-Q' + (params.get('q') || '1').padStart(2, '0');
+    state.selected = offlineQuestions.has(selected) ? selected : null;
+  }
+  function sortPaper(items, search) {
+    if (pageBank === '9702-as' && Object.hasOwn(papers, search.toUpperCase())) {
+      return [...items].sort((a,b) => a.original_question_number - b.original_question_number);
+    }
+    return items;
+  }
+  return {mount, openPaper, sortPaper};
+})();
+/* 9702 solutions end */
 function resetPractice(){
+  physicsSolutions.mount('practice', null);
   state.answer=false;state.choice=null;
   $('answer-result').hidden=true;
   $('answer-letter').textContent='';$('answer-syllabus').textContent='';$('answer-source').textContent='';
@@ -4227,6 +4351,7 @@ function showAnswer(){
   $('answer-syllabus').textContent=d.project_review?'（考纲对应：待复核）':
     state.choice!==null&&primary?`（考纲对应：${primary.reference_code}）`:'';
   $('answer-source').textContent=examSource(d);
+  if (state.choice !== null) physicsSolutions.mount('practice', d, state.choice);
 }
 
 for(const view of practiceViews)$(view+'-tab').addEventListener('click',()=>showView(view));
@@ -4326,6 +4451,7 @@ async function init(){
     buildRandomRanges(info.chapters,info.chapter_titles);
     for(const year of info.years){const option=document.createElement('option');option.value=year;option.textContent=year+'年';$('year-filter').append(option);}
     state.selected=progress.lastId;
+    physicsSolutions.openPaper();
     studyController=createStudyController(info.chapter_titles);
     createDailyController(progress,[pageBank,...availableBanks]);
     paintProgress();updateViewButtons();await loadList({remember:false});
