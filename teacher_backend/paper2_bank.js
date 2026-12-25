@@ -105,10 +105,10 @@
     return payload;
   }
 
-  function queryFilters(withTopic = true) {
-    const year = $('p2-year').value;
-    const topic = $('p2-topic').value;
-    const collection = $('p2-collection').value;
+  function queryFilters(withTopic = true, controls = 'p2-') {
+    const year = $(controls + 'year').value;
+    const topic = $(controls + 'topic').value;
+    const collection = $(controls + 'collection').value;
     return catalogue.filter(row => (!year || row.year === Number(year))
       && (!withTopic || !topic || (row.topic || 'review') === topic)
       && (!collection || (collection === 'wrong' ? practiceMark(row.id).wrong === true
@@ -127,14 +127,15 @@
     const rows = allVisible();
     const pages = Math.max(1, Math.ceil(rows.length / pageSize));
     page = Math.min(page, pages - 1);
-    status.textContent = paper ? `随机试卷 · ${rows.length} 道大题 · ${rows.reduce((n, row) => n + row.marks, 0)} 分`
+    status.textContent = paper ? `我的试卷 · ${rows.length} 道大题 · ${rows.reduce((n, row) => n + row.marks, 0)} 分`
       : `${rows.length} 道大题${accountRole === 'student' ? ` · 已完成 ${rows.filter(row => completed.has(row.id)).length} 道` : ''}`;
     $('p2-page').textContent = `${page + 1} / ${pages}`;
     $('p2-previous').disabled = page === 0;
     $('p2-next').disabled = page + 1 === pages;
     $('p2-random').disabled = !rows.length;
+    $('p2-edit').hidden = !paper;
     list.replaceChildren();
-    if (paper) list.append(button('退出随机试卷', () => { paper = null; showList(); }));
+    if (paper) list.append(button('退出试卷', () => { paper = null; page = 0; showList(); }));
     rows.slice(page * pageSize, (page + 1) * pageSize).forEach((row, i) => {
       const position = paper ? `第 ${page * pageSize + i + 1} 题 · ` : '';
       const label = `${position}${title(row)} · ${row.marks} 分${completed.has(row.id) ? ' · 已完成' : ''}`;
@@ -183,6 +184,264 @@
     }
     if (fresh.length) openQuestion(fresh[0]);
     else status.textContent = '当前筛选里没有其他不同的题目。';
+  }
+
+  // The active paper stays untouched until the edited selection is applied.
+  function setupEditor() {
+    const dialog = $('p2-editor');
+    const search = $('p2-search');
+    const results = $('p2-results');
+    const picked = $('p2-picked');
+    const note = $('p2-edit-note');
+    const names = new Map(topics);
+    const filters = ['year', 'topic', 'collection'].map(key => $('p2-pick-' + key));
+    let items, history, found, shown, previews;
+    let timer, revision = 0;
+    const sessions = ['FM','MJ','ON'];
+    const sourceOrder = (a, b) => b.year - a.year ||
+      sessions.indexOf(a.id.split('-')[2]) - sessions.indexOf(b.id.split('-')[2]) ||
+      String(a.component).localeCompare(String(b.component), 'en', {numeric:true}) || a.number - b.number;
+    const topicOrder = (a, b) => String(a.topic ?? 'zz').localeCompare(String(b.topic ?? 'zz'), 'en', {numeric:true}) || sourceOrder(a,b);
+    const summary = row => [row.title, row.topic, names.get(row.topic)].filter(Boolean).join(' · ');
+    const used = () => new Set(items.map(row => row.group));
+    const canAdd = () => {
+      const groups = used();
+      return found.filter(row => {
+        if (groups.has(row.group)) return false;
+        groups.add(row.group);
+        return true;
+      });
+    };
+
+    function update(next, message = '') {
+      if (next.every((v,i) => items[i] === v) && next.length === items.length) return;
+      history.push(items);
+      if (history.length > 40) history.shift();
+      items = next;
+      paint(message);
+    }
+
+    function move(index, to) {
+      if (to < 0 || to >= items.length || index === to) return;
+      const next = items.slice();
+      next.splice(to, 0, ...next.splice(index, 1));
+      update(next);
+      picked.children[to].scrollIntoView({block:'nearest'});
+    }
+
+    function grip(index) {
+      const handle = element('span', '⠿', {class:'p2-grip', title:'拖动排序'});
+      handle.addEventListener('pointerdown', event => {
+        if (!event.isPrimary || event.button !== 0) return;
+        const id = event.pointerId;
+        handle.setPointerCapture(id);
+        let target;
+        function clear() {
+          target?.classList.remove('p2-target');
+          handle.onpointermove = handle.onpointerup = handle.onlostpointercapture = null;
+        }
+        handle.onpointermove = e => {
+          if (e.pointerId !== id) return;
+          target?.classList.remove('p2-target');
+          target = document.elementFromPoint(e.clientX, e.clientY)?.closest('#p2-picked li');
+          target?.classList.add('p2-target');
+        };
+        handle.onpointerup = e => {
+          if (e.pointerId !== id) return;
+          clear();
+          if (target) move(index, [...picked.children].indexOf(target));
+        };
+        handle.onlostpointercapture = clear;
+      });
+      return handle;
+    }
+
+    function changeQuestion(row, index) {
+      const groups = used();
+      const fresh = queryFilters(false, 'p2-pick-').filter(other =>
+        row.topic && row.topic === other.topic && !groups.has(other.group));
+      if (!fresh.length) {
+        note.textContent = '当前年份和题目范围内没有其他同考点题目，可放宽筛选或手动添加。';
+        return;
+      }
+      const next = items.slice();
+      next[index] = shuffle(fresh)[0];
+      update(next, '已更换第 ' + (index+1) + ' 题。');
+    }
+
+    function entry(row, index) {
+      const selected = index !== undefined;
+      const node = element('li', '', {'data-id': row.id});
+      const actions = element('div', '', {class:'p2-toolbar'});
+      const preview = element('div');
+      const toggle = button('预览', () => show(preview.hidden), 'text-button');
+      preview.hidden = true;
+      let loaded = false;
+      async function show(open) {
+        preview.hidden = !open;
+        toggle.textContent = open ? '收起' : '预览';
+        toggle.setAttribute('aria-expanded', String(open));
+        if (!open || loaded) return;
+        loaded = true;
+        preview.textContent = '正在读取题面…';
+        try {
+          const q = await request(api + 'question?id=' + encodeURIComponent(row.id));
+          preview.replaceChildren(figures(q.qp_images, q.qp_pages, '原卷'));
+          for (const block of q.question_blocks || []) {
+            preview.append(element('p', [block.label, block.text].filter(Boolean).join(' ')));
+          }
+        } catch (error) {
+          loaded = false;
+          preview.textContent = error.message;
+        }
+      }
+      const label = (selected ? '第 ' + (index+1) + ' 题 · ' : '') + title(row) + ' · ' + row.marks + ' 分';
+      node.append(element('strong', label), element('small', summary(row) || row.id));
+      actions.append(toggle);
+      if (selected) {
+        previews.push({show, preview});
+        const up = button('↑', () => move(index,index-1), 'text-button');
+        const down = button('↓', () => move(index,index+1), 'text-button');
+        up.setAttribute('aria-label', '上移 ' + row.id);
+        down.setAttribute('aria-label', '下移 ' + row.id);
+        up.disabled = !index;
+        down.disabled = index === items.length - 1;
+        actions.prepend(grip(index));
+        actions.append(button('换一题', () => changeQuestion(row,index), 'text-button'), up, down,
+          button('移除', () => update(items.filter(v => v !== row)), 'text-button'));
+      } else {
+        const add = button('加入', () => update([...items,row]), 'text-button');
+        add.classList.add('p2-add');
+        actions.append(add);
+      }
+      node.append(actions, preview);
+      return node;
+    }
+
+    function checkPicks() {
+      const groups = used();
+      [...results.children].forEach((node,i) => {
+        const add = node.querySelector('.p2-add');
+        add.disabled = groups.has(found[i].group);
+        add.textContent = add.disabled ? '已加入' : '加入';
+      });
+      const available = canAdd().length;
+      const batch = $('p2-add-all');
+      batch.hidden = !available || available > 40;
+      batch.textContent = '加入全部 ' + available + ' 题';
+    }
+
+    function paint(message = '') {
+      previews = [];
+      picked.replaceChildren(...items.map((row,i) => entry(row,i)));
+      $('p2-preview-all').textContent = '预览全部';
+      $('p2-undo').disabled = !history.length;
+      $('p2-apply').disabled = !items.length;
+      $('p2-total').textContent = items.length + ' 道大题 · ' + items.reduce((sum,q) => sum+q.marks,0) + ' 分';
+      note.textContent = message || (items.length ? '拖动手柄或用箭头调整顺序。' : '从查找结果中加入题目。');
+      checkPicks();
+    }
+
+    function paintResults() {
+      results.replaceChildren(...found.slice(0,shown).map(row => entry(row)));
+      $('p2-found').textContent = '找到 ' + found.length + ' 题';
+      $('p2-more').hidden = shown >= found.length;
+      checkPicks();
+    }
+
+    function find() {
+      const current = ++revision;
+      clearTimeout(timer);
+      shown = 15;
+      const term = search.value.trim().toLowerCase();
+      const base = queryFilters(true,'p2-pick-');
+      const tokens = term.split(/[,，;；\n]+/).map(v => v.trim()).filter(Boolean);
+      function matches(row) {
+        const text = [row.id, title(row), summary(row)].join(' ').toLowerCase();
+        return tokens.some(token => token.split(/\s+/).every(part => text.includes(part)));
+      }
+      found = term ? base.filter(matches) : base;
+      paintResults();
+      if (term.length < 2 || term.length > 100 || tokens.length > 1 || !/[a-z\u4e00-\u9fff]/.test(term) ||
+          /^\d{4}-/.test(term)) return;
+      timer = setTimeout(async () => {
+        try {
+          const payload = await request(api + 'search?q=' + encodeURIComponent(term));
+          if (current !== revision) return;
+          const ids = new Set(payload.ids);
+          found = base.filter(row => matches(row) || ids.has(row.id));
+          paintResults();
+        } catch {
+          if (current === revision) $('p2-found').textContent += ' · 暂无法搜索题干';
+        }
+      }, 300);
+    }
+
+    function open(edit) {
+      items = edit ? paper.slice() : [];
+      history = [];
+      search.value = '';
+      filters.forEach(select => {
+        const source = $(select.id.replace('pick-', ''));
+        select.replaceChildren(...[...source.options].map(opt => opt.cloneNode(true)));
+        select.value = source.value;
+      });
+      $('p2-editor-title').textContent = edit ? '编辑试卷' : '手动选题';
+      find();
+      paint();
+      dialog.showModal();
+      dialog.scrollTop = 0;
+      dialog.querySelectorAll('section').forEach(section => { section.scrollTop = 0; });
+      search.focus({preventScroll:true});
+    }
+
+    $('p2-manual').onclick = () => open(false);
+    $('p2-edit').onclick = () => open(true);
+    $('p2-cancel').onclick = () => dialog.close();
+    dialog.onclose = () => {
+      ++revision;
+      clearTimeout(timer);
+      picked.replaceChildren();
+      results.replaceChildren();
+      previews = [];
+    };
+    $('p2-apply').onclick = () => {
+      if (!items.length) return;
+      paper = items.slice();
+      seen.clear();
+      page = 0;
+      dialog.close();
+      showList();
+    };
+    $('p2-preview-all').onclick = async () => {
+      const all = previews;
+      const open = all.some(p => p.preview.hidden);
+      $('p2-preview-all').textContent = open ? '收起全部' : '预览全部';
+      for (const item of all) {
+        if (previews !== all || $('p2-preview-all').textContent !== (open ? '收起全部' : '预览全部')) break;
+        if (open) await item.show(true);
+        else item.show(false);
+      }
+    };
+    $('p2-sort-year').onclick = () => update(items.slice().sort(sourceOrder));
+    $('p2-sort-topic').onclick = () => update(items.slice().sort(topicOrder));
+    $('p2-mix').onclick = () => update(shuffle(items));
+    $('p2-undo').onclick = () => { if (history.length) { items = history.pop(); paint('已撤销上一步。'); } };
+    $('p2-more').onclick = () => { shown += 15; paintResults(); };
+    $('p2-add-all').onclick = () => update([...items,...canAdd()]);
+    filters.forEach(select => { select.onchange = find; });
+    search.oninput = find;
+    search.onpaste = event => {
+      const text = event.clipboardData?.getData('text').trim();
+      if (text && /[\r\n]/.test(text)) {
+        event.preventDefault();
+        search.setRangeText(text.replace(/[\r\n]+/g, ', '),search.selectionStart,search.selectionEnd,'end');
+        find();
+      }
+    };
+    search.onkeydown = event => {
+      if (!event.isComposing && event.key === 'Enter' && found.length === 1) results.querySelector('.p2-add')?.click();
+    };
   }
 
   function compose() {
@@ -846,7 +1105,7 @@
     try {
       const question = await request(`${api}question?id=${row.id}`);
       if (version !== renderVersion) return;
-      status.textContent = paper ? `随机试卷 · 第 ${paper.indexOf(row) + 1} / ${paper.length} 题` : '';
+      status.textContent = paper ? `我的试卷 · 第 ${paper.indexOf(row) + 1} / ${paper.length} 题` : '';
       renderQuestion(question);
     } catch (error) {
       if (version === renderVersion) status.textContent = error.message;
@@ -875,12 +1134,13 @@
     for (const [code, name] of topics) $('p2-topic').append(element('option', `${code} ${name}`, {value: code, lang: 'en'}));
     if (catalogue.some(row => !row.topic)) $('p2-topic').append(element('option', '待复核', {value: 'review'}));
     for (const id of ['p2-year','p2-topic','p2-collection']) $(id).addEventListener('change', () => {
-      paper = null;
+      if (paper) { status.textContent = '筛选已更新，可用于编辑或重新组卷。'; return; }
       page = 0;
       seen.clear();
       showList();
     });
     $('p2-random').addEventListener('click', randomNext);
+    setupEditor();
     $('p2-compose').addEventListener('click', compose);
     $('p2-close-compose').addEventListener('click', () => $('p2-compose-dialog').close());
     $('p2-quotas').addEventListener('submit', generate);

@@ -51,7 +51,7 @@ def public_reference_pages(questions):
     return {key for key, usage in pages.items() if usage == {True}}
 
 
-def verify_bank(target, questions, captures, assets, evidence, references):
+def verify_bank(target, questions, captures, assets, evidence, references, *, paper_count=81):
     private = {(c['source_asset_id'], c['source_pdf_page']) for c in captures.values()
                if questions[c['question_id']]['delivery_status'] == 'NEEDS_REVIEW'} - references
     expected = {'captures': set(), 'review_captures': set()}
@@ -67,7 +67,7 @@ def verify_bank(target, questions, captures, assets, evidence, references):
         if db.execute('PRAGMA integrity_check').fetchone() != ('ok',) or db.execute('PRAGMA foreign_key_check').fetchone():
             raise ValueError('Paper 6 SQLite integrity check failed')
         handoff = {qid: json.loads(raw) for qid, raw in db.execute('SELECT question_id,payload_json FROM handoff_questions')}
-        if handoff != questions or db.execute('SELECT count(*) FROM papers').fetchone() != (81,):
+        if handoff != questions or db.execute('SELECT count(*) FROM papers').fetchone() != (paper_count,):
             raise ValueError('Stored Paper 6 records differ from the handoff')
         if set(db.execute('SELECT * FROM assets')) != {
             (aid, row['role'], evidence[aid]['path'], row['original_filename'], row['page_count'], row['sha256'])

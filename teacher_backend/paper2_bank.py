@@ -59,6 +59,12 @@ CHEMISTRY_P6 = BankSpec(
     '/pages/chemistry-igcse-paper-6.html', 'Cambridge IGCSE Chemistry 0620 Alternative to Practical',
     'IGCSE Chemistry Paper 6', '0620', re.compile(r'0620-20\d{2}-(?:FM|MJ|ON)-6[123]-Q\d{2,}'),
     '/api/account/chemistry-p6-review/')
+PHYSICS_P6 = BankSpec(
+    '0625-paper6', '0625_p6', '/api/physics-p6/', '/physics/p6/image/',
+    '/pages/physics-igcse-paper-6.html', 'Cambridge IGCSE Physics 0625 Alternative to Practical',
+    'IGCSE Physics Paper 6', '0625', re.compile(r'0625-20\d{2}-(?:FM|MJ|ON)-6[123]-Q\d{2,}'),
+    '/api/account/physics-p6-review/',
+    '涉及量长的题目请按原卷实际尺寸测量，屏幕缩放会影响读数。')
 ALEVEL_CHEMISTRY = (
     BankSpec('9701-as-paper2', 'chemistry_9701_p2', '/api/chemistry-9701-p2/', '/chemistry/9701/p2/image/',
              '/pages/chemistry-as-paper-2.html', 'Cambridge AS Chemistry 9701 Paper 2', 'AS Chemistry Paper 2',
@@ -111,7 +117,7 @@ IGCSE_MATHS = tuple(
     for code, stream, label, numbers in (('0580','extended','Extended Maths',(2,4)),
                                          ('0606','additional','Additional Maths',(1,2))) for n in numbers
 )
-EXTRA_WRITTEN_BANKS = (*MATHS, A2_PHYSICS_PAPER4, CHEMISTRY_P4, CHEMISTRY_P6, *ALEVEL_CHEMISTRY,
+EXTRA_WRITTEN_BANKS = (*MATHS, A2_PHYSICS_PAPER4, PHYSICS_P6, CHEMISTRY_P4, CHEMISTRY_P6, *ALEVEL_CHEMISTRY,
                        *ECONOMICS, *FURTHER_MATHS, *IGCSE_MATHS)
 
 
@@ -156,6 +162,7 @@ class Paper2Bank:
             mode = self.grading_mode(row, question)
             entries.append({
                 **{key: question[key] for key in ('id', 'year', 'season', 'component', 'number', 'marks')},
+                **({'title': question['title_cn']} if question.get('title_cn') else {}),
                 'topic': row['primary_topic'], 'group': row['content_group'],
                 'gradable': mode != 'review', 'grading_mode': mode,
             })
@@ -246,6 +253,13 @@ def bank_response(handler, path, query, bank=None):
     api = bank.spec.api
     if path == api + 'catalogue':
         return handler.reply(200, bank.catalogue())
+    if path == api + 'search':
+        term = parse_qs(query).get('q', [''])[0].strip()
+        if not 2 <= len(term) <= 100:
+            return handler.reply(400, {'error': '请输入 2 至 100 个字符。'})
+        rows = bank.query("SELECT question_id FROM bank_questions "
+                          "WHERE instr(lower(json_extract(payload_json, '$.text')), lower(?)) > 0", (term,))
+        return handler.reply(200, {'ids': [row[0] for row in rows]})
     if path == api + 'grading-options':
         return handler.reply(200, {'providers': handwriting.grading_options()})
     if path.startswith(bank.spec.image):
@@ -321,7 +335,7 @@ def grade_request(handler, query, *, bank=None, before=None, after=None, recogni
         if providers not in ([None], [handwriting.PROVIDER_ID]):
             raise handwriting.GradeError(400, '本站已统一使用魔搭批改。请刷新题库页面后再试。')
         if not text_mode and not on_paper and (recognize_only or image_mode or question['grading_mode'] != 'score'
-                             or bank.spec in (CHEMISTRY_P4, CHEMISTRY_P6, *ALEVEL_CHEMISTRY)
+                             or bank.spec in (PHYSICS_P6, CHEMISTRY_P4, CHEMISTRY_P6, *ALEVEL_CHEMISTRY)
                              or 'answer_sheet_pages' in question):
             raise handwriting.GradeError(400, '这道题请使用原卷答题区提交。')
         if not handwriting.configured_key():
@@ -340,6 +354,10 @@ def grade_request(handler, query, *, bank=None, before=None, after=None, recogni
         elif image_mode:
             evaluation = grade_official_images(bank, question, sheets)
         elif on_paper:
+            if bank.spec == PHYSICS_P6:
+                question['physics_ms_images'] = [
+                    (page, bank.image(url)) for page, url in zip(question['ms_pages'], question['ms_images'], strict=True)
+                ]
             if bank.spec in MATHS and question['grading_mode'] != 'review':
                 question['maths_ms_images'] = [
                     (page, bank.image(url))
@@ -763,7 +781,12 @@ def score_transcripts(key, question, transcripts, *, visual_content=()):
                 'using the official rubric. A typed description can earn only the marks the rubric awards for written '
                 'analysis. If missing question material or an indivisible criterion prevents reliable scoring, set needs_review true.'
             )
-        if 'maths_ms_images' in question:
+        if 'physics_ms_images' in question:
+            instructions += (
+                ' Use the official Physics mark-scheme images for this question only. Check the blue student ink '
+                'for graphs and diagrams, and request review when the scale or measurement is uncertain.'
+            )
+        elif 'maths_ms_images' in question:
             instructions += (
                 ' In mathematics, read formulas and diagram conventions from the attached official mark-scheme images. '
                 'Use only rows for the requested question number. Apply one consistent official scoring route per part '
@@ -786,7 +809,7 @@ def score_transcripts(key, question, transcripts, *, visual_content=()):
                 'Use only the scoring row for the requested question and part. Set needs_review true when the diagram '
                 'or arrangement of chemical symbols cannot be checked reliably.'
             )
-        for page, image in question.get('maths_ms_images', chemistry_ms or ()):
+        for page, image in question.get('physics_ms_images', question.get('maths_ms_images', chemistry_ms or ())):
             if image:
                 ms_content.extend((
                     {'type': 'text', 'text': f'Official mark-scheme page {page}, question {question["number"]} only.'},

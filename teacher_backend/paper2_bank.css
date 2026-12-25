@@ -56,3 +56,35 @@
 .p2-teacher-review > summary { cursor: pointer; font-weight: 600; }
 .p2-teacher-review > div { margin-block: 1rem; }
 .p2-official-row p { white-space: pre-wrap; overflow-wrap: anywhere; }
+
+/* Written-paper builder */
+#p2-editor { box-sizing: border-box; width: min(74rem, 96vw); max-width: 96vw; padding: 0; max-height: 92dvh; }
+#p2-editor > header { padding: .8rem 1rem; background: white; border-bottom: 1px solid #c3d5ca; }
+#p2-editor :is(h2,h3,p) { margin: 0; }
+#p2-editor h2 { font-size: 1.18rem; }
+#p2-editor h3 { font-size: 1rem; margin-bottom: .65rem; }
+#p2-editor .p2-toolbar { gap: .4rem .65rem; }
+#p2-editor button { cursor: pointer; min-height: 2rem; }
+#p2-editor button:disabled { opacity: .48; cursor: default; }
+#p2-editor .text-button { color: #265841; padding: .22rem; font-size: .91rem; }
+#p2-editor .p2-columns { display: grid; grid-template-columns: minmax(0, 4fr) minmax(0, 5fr); }
+#p2-editor section { height: 69dvh; padding: 1rem; overflow: auto; overscroll-behavior: contain; }
+#p2-editor section + section { background: #eff5f0; }
+#p2-editor .p2-filters { margin: .5rem 0; }
+#p2-editor .p2-filters select { flex: 1 1 5rem; width: 100%; }
+#p2-editor #p2-pick-topic { flex-grow: 3; }
+#p2-search { box-sizing: border-box; background: white; width: 100%; }
+#p2-editor :is(ul,ol) { margin: .5rem 0; padding: 0; list-style: none; }
+#p2-editor li { border: 1px solid #cfddd2; background: white; border-radius: .6rem; margin: .45rem 0; padding: .6rem .8rem; overflow-wrap: anywhere; }
+#p2-editor li small { display: block; color: #50655c; margin: .3rem 0; }
+#p2-editor li.p2-target { outline: 2px solid #357651; }
+#p2-editor .p2-grip { cursor: grab; touch-action: none; user-select: none; font-size: 1.2rem; padding: .4rem .6rem; }
+#p2-edit-note, #p2-found { font-size: .9rem; color: #496454; }
+#p2-total { font-weight: 600; color: #23533b; }
+@media (max-width: 760px) {
+  #p2-editor > header { position: sticky; top: 0; z-index: 1; padding: .5rem; }
+  #p2-editor .p2-columns { display: block; }
+  #p2-editor section { padding: .7rem; height: auto; }
+  #p2-editor .p2-columns section:first-child { max-height: 40dvh; overscroll-behavior: auto; }
+  #p2-editor button { min-height: 2.4rem; }
+}
