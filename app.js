@@ -4183,7 +4183,7 @@ function canPractice(){
 /* 9702 solutions begin */
 // Chinese teaching notes are separate from the official key and only fetched on demand.
 const physicsSolutions = (() => {
-  const papers = {"9702-2025-ON-11": "./data/explanations/9702.2025.ON.11.json?v=ec3dd33b04ba8c51"};
+  const papers = {"9702-2025-FM-12": "./data/explanations/9702.2025.FM.12.json?v=cb7296310bf68870", "9702-2025-MJ-11": "./data/explanations/9702.2025.MJ.11.json?v=310b1cfee17c9e0d", "9702-2025-MJ-12": "./data/explanations/9702.2025.MJ.12.json?v=d890a9a6a7c578f0", "9702-2025-MJ-13": "./data/explanations/9702.2025.MJ.13.json?v=543dc765a219997e", "9702-2025-MJ-14": "./data/explanations/9702.2025.MJ.14.json?v=96db6353b508dfd2", "9702-2025-ON-11": "./data/explanations/9702.2025.ON.11.json?v=ec3dd33b04ba8c51", "9702-2025-ON-12": "./data/explanations/9702.2025.ON.12.json?v=b275e365d0b6bdd5", "9702-2025-ON-14": "./data/explanations/9702.2025.ON.14.json?v=cca6a175d693a5c8"};
   const cache = new Map();
   const el = (tag, cls, text) => {
     const node = document.createElement(tag);
