@@ -1,0 +1,113 @@
+/* Preview layout around the existing worksheet. */
+body {background:#f6f7f3;color:#233c35;font-family:"Segoe UI","Microsoft YaHei",sans-serif}
+#p2-viewer .secondary-button,#p2-viewer .text-button,#p2-toolbar button {font:500 14px/1.4 "Segoe UI","Microsoft YaHei",sans-serif;padding:7px 11px;min-height:36px;border:1px solid #c7d6ce;border-radius:7px;background:white;cursor:pointer;color:#285d4c}
+#p2-viewer .p2-paper-tools button[aria-pressed=true] {background:#e2efe6;border-color:#87af9b}
+#p2-viewer button:disabled {opacity:.45;cursor:default}
+#p2-viewer .p2-paper-label {font-size:14px}
+#p2-viewer .p2-paper-tools {font-size:14px}
+#p2-viewer .p2-paper-label .text-button {border:none;background:transparent}
+body > main {width:min(1420px,96%);max-width:none;margin:0 auto;padding:0}
+.x-meta,.x-tag {font-size:13px;color:#556d63;letter-spacing:.025em}
+.x-nav,.x-nav nav,.x-tabs,.x-actions,.x-foot,.x-sub {display:flex;align-items:center;flex-wrap:wrap;gap:7px}
+.x-nav {justify-content:space-between;padding:14px 0 13px;border-bottom:1px solid #cedbd3;scroll-margin-top:65px;margin-bottom:12px}
+.x-nav h1 {font:600 23px/1.4 Georgia,serif;margin:0 0 3px;letter-spacing:0}
+.x-nav nav {position:static;background:none;width:auto;padding:0}
+#paper2-bank {max-width:none}
+#p2-listing {max-width:1060px;margin:auto}
+#p2-status:empty {display:none}
+#p2-viewer > h2 {font-size:19px;margin:10px 0 3px}
+#p2-viewer > .p2-caption {font-size:13px;color:#60746d;margin:0 0 6px}
+#p2-viewer > section:not(.p2-worksheet) {max-width:960px;margin:1rem auto}
+.x-btn,.x-link {font:600 14px/1.4 "Segoe UI","Microsoft YaHei",sans-serif;cursor:pointer;transition:background .15s;color:#285d4c;background:white;border:1px solid #ccdcd3;padding:8px 14px;border-radius:7px;min-height:36px}
+.x-btn:hover {background:#e7f3ea}
+.x-btn[aria-current],.x-btn[aria-pressed=true],.x-answer-btn {background:#196451;color:white;border-color:#196451}
+.x-answer-btn:hover {background:#125443}
+.x-link {padding:4px 0;background:none;border:0;font-size:13px}
+.x-link:hover {text-decoration:underline}
+.x-split {display:grid;grid-template-columns:minmax(0,1.35fr) minmax(405px,1fr);align-items:start;gap:20px;scroll-margin-top:12px}
+.x-split .p2-worksheet {width:100%;min-width:0}
+.x-split .p2-paper-tools {background:#f6f7f3}
+.x-split .p2-paper-sheet {scroll-margin-top:114px}
+.x-jump {margin-left:auto}
+.x-panel {box-sizing:border-box;min-width:0;background:#fff;border:1px solid #d9e2dc;border-radius:13px;padding:20px;position:sticky;top:12px;max-height:calc(100dvh - 24px);overflow:auto;overscroll-behavior:contain;scrollbar-width:thin;scroll-margin-top:8px}
+.x-tag {color:#267460;font-weight:600}
+.x-panel h3 {font-size:20px;line-height:1.45;margin:6px 0 14px}
+.x-tabs {border-bottom:1px solid #e0e9e6;padding-bottom:15px;gap:5px}
+.x-tabs .x-btn {font-size:14px;padding:6px 10px;min-width:45px}
+.x-sub {margin:10px 0;font-size:15px}
+.x-sub strong {margin-right:auto}
+.x-sub span,.x-sub button {font-size:13px;color:#506b60;white-space:nowrap}
+.x-actions {margin:4px 0 14px}
+.x-actions button {flex:1}
+.x-work,.x-hint {font:15px/1.78 "Segoe UI","Microsoft YaHei",sans-serif;overflow-wrap:anywhere;color:#223b36}
+.x-work h4 {font-size:14px;line-height:1.6;margin:0 0 4px;color:#155a4b}
+.x-model,.x-hint {padding:13px 15px;border-radius:8px;background:#eaf5f0}
+.x-model [lang=en] {font:17px/1.58 Cambria,Georgia,serif;color:#122c29}
+.x-figure {margin:12px auto;width:100%;max-width:420px}
+.x-figure svg {width:100%;display:block;height:auto}
+.x-why,.x-score {margin:15px 0}
+.x-score h4 span {font-size:12px;color:#59716a;font-weight:400;padding-left:6px}
+.x-score ul {list-style:none;padding:0;margin:0}
+.x-score li {display:flex;align-items:baseline;gap:8px;margin:4px 0}
+.x-score li b {flex:none;background:#eef1f6;border-radius:4px;color:#334864;text-align:center;padding:0 6px;font:600 13px/1.65 Consolas,monospace}
+.x-note {border-left:3px solid #c98c41;padding:8px 12px;background:#fdf7ea;color:#5c4324;font-size:14px}
+.x-note b {margin-right:9px}
+.x-foot {justify-content:space-between;margin-top:14px;padding-top:6px;border-top:1px solid #e0e9e6}
+.x-legend {font-size:13px;color:#59716a;line-height:1.8;margin-top:5px}
+.x-legend summary {cursor:pointer}
+.x-work sub,.x-hint sub {font-size:.72em;line-height:0}
+.x-nuclide {display:inline-flex;align-items:center;font-size:1.32em;vertical-align:middle}
+.x-nuclide > span {display:inline-flex;flex-direction:column;text-align:right;margin-right:1px}
+.x-nuclide sup,.x-nuclide sub {font-size:.62em;line-height:1;position:static}
+@media(max-width:949px) {
+  .x-split {display:flex;flex-direction:column;gap:8px}
+  .x-panel {order:-1;width:100%;max-height:none;position:static;overflow:visible;padding:14px}
+  .x-panel h3 {font-size:18px;margin:3px 0 9px}
+  .x-tabs {padding-bottom:10px}
+  .x-nav nav {gap:5px}
+  .x-nav .x-btn {padding:6px 11px}
+  .x-split .p2-paper-sheet {scroll-margin-top:185px}
+  body > main {width:94%}
+  .x-nav {padding:9px 0}
+  .x-meta {font-size:12px}
+  .x-work,.x-hint {font-size:15px}
+  .x-model [lang=en] {font-size:16px}
+  #p2-viewer > h2 {font-size:16px}
+  .x-split .p2-paper-tools {gap:5px}
+  #p2-viewer .x-split .p2-paper-tools button,#p2-viewer .secondary-button {padding:6px 9px;font-size:13px;min-height:33px}
+}
+
+.x-numbers {display:flex;flex-wrap:wrap;gap:5px}
+.x-nav nav {flex-wrap:wrap;max-width:100%;min-width:0}
+.x-nav select.x-btn {min-width:0;width:auto;max-width:100%;font-family:inherit;padding:8px 10px;font-weight:500}
+.x-numbers button {padding-inline:12px}
+.x-warning {font-size:13px;line-height:1.65;margin-bottom:12px;color:#714524;background:#fff6e6;border-radius:5px;padding:8px 10px}
+.x-score li span {min-width:0}
+.x-panel .x-sub strong {overflow-wrap:anywhere}
+.x-figure svg {overflow:visible}
+@media(max-width:600px){
+ .x-nav select.x-btn{padding:7px 3px;font-size:13px}
+ .x-nav .x-numbers .x-btn{font-size:13px;padding:4px 8px;min-width:35px}
+ .x-numbers{width:100%;gap:3px}
+}
+
+.x-nav nav[hidden]{display:none}
+.x-nav {scroll-margin-top:90px}
+.x-panel {top:calc(var(--p2-tools-top, 65px) + 8px);max-height:calc(100dvh - var(--p2-tools-top, 65px) - 20px);scroll-margin-top:85px}
+.x-split {scroll-margin-top:calc(var(--p2-tools-top,65px) + 8px)}
+.x-split .p2-paper-sheet {scroll-margin-top:calc(var(--p2-tools-top,65px) + 120px)}
+.x-split .p2-paper-sheet canvas {scroll-margin-top:inherit}
+.x-panel,.p2-solution {scroll-margin-top:calc(var(--p2-tools-top,65px) + 8px)}
+.x-nav {scroll-margin-top:var(--x-header,165px)}
+#p2-viewer .x-split .p2-paper-tools {background:#f6f7f3}
+.x-standalone {max-width:850px;margin:0 auto 3rem}
+.x-standalone-heading {display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:8px;padding:14px 0}
+.x-standalone .x-split {display:block}
+.x-standalone .x-panel {max-height:none;position:static}
+.x-standalone .x-link {color:#196451}
+.x-nav .x-btn:disabled {opacity:.6;cursor:wait}
+@media(max-width:949px){
+ .x-panel {top:auto;max-height:none}
+ .x-split .p2-paper-sheet {scroll-margin-top:calc(var(--p2-tools-top,85px) + 160px)}
+ #p2-viewer .x-split .p2-paper-tools {gap:4px}
+}
