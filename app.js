@@ -4312,7 +4312,7 @@ function physicsQuestionLayout(body, questionId) {
     return {...body,choices_in_figure:false,blocks:[{type:'paragraph',runs:[{text:stem}]}],
       choices:body.choices.map((c,i)=>({...c,cells:[[{text:terms[i]}]]}))};
   }
-  if (questionId==='9702-2015-MJ-12-Q02' && body.choices[3]?.cells[0]?.[0]?.text==='kg m s K') {
+  if (questionId==='9702-2015-MJ-12-Q02') {
     const terms=['kg⁻¹ m⁻¹ s² K','kg⁻¹ m⁻² s² K','kg m s⁻² K⁻¹','kg m² s⁻² K⁻¹'];
     return {...body,choices:body.choices.map((c,i)=>({...c,cells:[[{text:terms[i]}]]}))};
   }
