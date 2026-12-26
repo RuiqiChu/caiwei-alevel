@@ -4144,6 +4144,7 @@ function appendBlocks(target,blocks,questionId,figureOptions,onChoose){
   }
 }
 function renderQuestionContent(article,body,questionId,onChoose=null){
+  body=physicsQuestionLayout(body,questionId);
   const figureOptions=onChoose&&body.choices_in_figure?(body.figure_choice_layout||figureChoiceAnchors[questionId]):null;
   appendBlocks(article,body.blocks,questionId,figureOptions,onChoose);
   if(!body.choices_in_figure&&body.choice_headers.length)article.append(contentTable(body.choice_headers,body.choices,true,body.choice_header_groups||[],Boolean(onChoose),onChoose));
@@ -4183,7 +4184,7 @@ function canPractice(){
 /* 9702 solutions begin */
 // Chinese teaching notes are separate from the official key and only fetched on demand.
 const physicsSolutions = (() => {
-  const papers = {"9702-2025-FM-12": "./data/explanations/9702.2025.FM.12.json?v=cb7296310bf68870", "9702-2025-MJ-11": "./data/explanations/9702.2025.MJ.11.json?v=310b1cfee17c9e0d", "9702-2025-MJ-12": "./data/explanations/9702.2025.MJ.12.json?v=d890a9a6a7c578f0", "9702-2025-MJ-13": "./data/explanations/9702.2025.MJ.13.json?v=543dc765a219997e", "9702-2025-MJ-14": "./data/explanations/9702.2025.MJ.14.json?v=96db6353b508dfd2", "9702-2025-ON-11": "./data/explanations/9702.2025.ON.11.json?v=ec3dd33b04ba8c51", "9702-2025-ON-12": "./data/explanations/9702.2025.ON.12.json?v=b275e365d0b6bdd5", "9702-2025-ON-14": "./data/explanations/9702.2025.ON.14.json?v=cca6a175d693a5c8"};
+  const papers = {"9702-2015-MJ-11": "./data/explanations/9702.2015.MJ.11.json?v=a8632518af84b0d8", "9702-2015-MJ-12": "./data/explanations/9702.2015.MJ.12.json?v=32cfcec425cd668d", "9702-2015-MJ-13": "./data/explanations/9702.2015.MJ.13.json?v=df269e708ce9b4f6", "9702-2015-ON-11": "./data/explanations/9702.2015.ON.11.json?v=9318e7afd5692a2b", "9702-2015-ON-12": "./data/explanations/9702.2015.ON.12.json?v=7bd730cc02ad763c", "9702-2015-ON-13": "./data/explanations/9702.2015.ON.13.json?v=f93bb41783074470", "9702-2016-FM-12": "./data/explanations/9702.2016.FM.12.json?v=15f197d7ad722313", "9702-2016-MJ-11": "./data/explanations/9702.2016.MJ.11.json?v=2673964e721bc4ba", "9702-2016-MJ-12": "./data/explanations/9702.2016.MJ.12.json?v=2dbff62c1e274d17", "9702-2016-MJ-13": "./data/explanations/9702.2016.MJ.13.json?v=7becb57f9093c4ab", "9702-2016-ON-11": "./data/explanations/9702.2016.ON.11.json?v=56f43bc9e57c7612", "9702-2016-ON-12": "./data/explanations/9702.2016.ON.12.json?v=226dad8b3f0a5df7", "9702-2016-ON-13": "./data/explanations/9702.2016.ON.13.json?v=b5727cad9d71ff5b", "9702-2017-FM-12": "./data/explanations/9702.2017.FM.12.json?v=039ee3446fe12d42", "9702-2017-MJ-11": "./data/explanations/9702.2017.MJ.11.json?v=35447f27f260fe0d", "9702-2017-MJ-12": "./data/explanations/9702.2017.MJ.12.json?v=901320a0ad5b8eff", "9702-2017-MJ-13": "./data/explanations/9702.2017.MJ.13.json?v=7aa6e4d03626f278", "9702-2017-ON-11": "./data/explanations/9702.2017.ON.11.json?v=76e4e8c34c9f2772", "9702-2017-ON-12": "./data/explanations/9702.2017.ON.12.json?v=7941e040bdb9fadc", "9702-2017-ON-13": "./data/explanations/9702.2017.ON.13.json?v=b06ece2098239798", "9702-2018-FM-12": "./data/explanations/9702.2018.FM.12.json?v=29419e76041aabb1", "9702-2018-MJ-11": "./data/explanations/9702.2018.MJ.11.json?v=a01cd1b2bd7cfd02", "9702-2018-MJ-12": "./data/explanations/9702.2018.MJ.12.json?v=c77311d0aacbe2cb", "9702-2018-MJ-13": "./data/explanations/9702.2018.MJ.13.json?v=fc60b69262908290", "9702-2018-ON-11": "./data/explanations/9702.2018.ON.11.json?v=37c93ddcad24a31a", "9702-2018-ON-12": "./data/explanations/9702.2018.ON.12.json?v=66f7d3472c72be34", "9702-2018-ON-13": "./data/explanations/9702.2018.ON.13.json?v=44cac7c7c680a1cd", "9702-2019-FM-12": "./data/explanations/9702.2019.FM.12.json?v=2c5728db6351b88b", "9702-2019-MJ-11": "./data/explanations/9702.2019.MJ.11.json?v=d30be07265b354bc", "9702-2019-MJ-12": "./data/explanations/9702.2019.MJ.12.json?v=6295700ccf9abe96", "9702-2019-MJ-13": "./data/explanations/9702.2019.MJ.13.json?v=b3449c43915b6feb", "9702-2019-ON-11": "./data/explanations/9702.2019.ON.11.json?v=6cdaac5c10f6bbd2", "9702-2019-ON-12": "./data/explanations/9702.2019.ON.12.json?v=3d2c79f98f13d2a1", "9702-2019-ON-13": "./data/explanations/9702.2019.ON.13.json?v=abf61a2e9b836b86", "9702-2020-FM-12": "./data/explanations/9702.2020.FM.12.json?v=6b2a3102e4987177", "9702-2020-ON-11": "./data/explanations/9702.2020.ON.11.json?v=0730df362e5b7078", "9702-2020-ON-12": "./data/explanations/9702.2020.ON.12.json?v=23a5d9df7cb834e9", "9702-2020-ON-13": "./data/explanations/9702.2020.ON.13.json?v=bed2509de4292be3", "9702-2021-FM-12": "./data/explanations/9702.2021.FM.12.json?v=ad5462df099a8c62", "9702-2021-MJ-11": "./data/explanations/9702.2021.MJ.11.json?v=372eb6dfa9e4b374", "9702-2021-MJ-12": "./data/explanations/9702.2021.MJ.12.json?v=44d1aceeef2e4bdd", "9702-2021-MJ-13": "./data/explanations/9702.2021.MJ.13.json?v=a1b739268122a618", "9702-2021-ON-11": "./data/explanations/9702.2021.ON.11.json?v=3bf12142145f8b7c", "9702-2021-ON-12": "./data/explanations/9702.2021.ON.12.json?v=c3db04b6a4f18846", "9702-2021-ON-13": "./data/explanations/9702.2021.ON.13.json?v=bbf5baeefcf18cf7", "9702-2022-FM-12": "./data/explanations/9702.2022.FM.12.json?v=cb1bfe51a2381ae5", "9702-2022-MJ-11": "./data/explanations/9702.2022.MJ.11.json?v=872af1d6b7bbfa2b", "9702-2022-MJ-12": "./data/explanations/9702.2022.MJ.12.json?v=d36345f24f396da4", "9702-2022-MJ-13": "./data/explanations/9702.2022.MJ.13.json?v=330210fad1fc37bc", "9702-2022-ON-11": "./data/explanations/9702.2022.ON.11.json?v=173a3b526bdcddfe", "9702-2022-ON-12": "./data/explanations/9702.2022.ON.12.json?v=99d8fd72bd3b39f8", "9702-2022-ON-13": "./data/explanations/9702.2022.ON.13.json?v=c12c0e3d86171600", "9702-2023-FM-12": "./data/explanations/9702.2023.FM.12.json?v=578b718687db6a1a", "9702-2023-MJ-11": "./data/explanations/9702.2023.MJ.11.json?v=80b6eb98c0017633", "9702-2023-MJ-12": "./data/explanations/9702.2023.MJ.12.json?v=07d7f7d3c8e5527f", "9702-2023-MJ-13": "./data/explanations/9702.2023.MJ.13.json?v=1e1f3196d8917a31", "9702-2023-ON-11": "./data/explanations/9702.2023.ON.11.json?v=c5276561a81d3d1a", "9702-2023-ON-12": "./data/explanations/9702.2023.ON.12.json?v=a1394ef3f2a50078", "9702-2023-ON-13": "./data/explanations/9702.2023.ON.13.json?v=b5f9d93491f9f7c3", "9702-2024-FM-12": "./data/explanations/9702.2024.FM.12.json?v=c046aced12792a9d", "9702-2024-MJ-11": "./data/explanations/9702.2024.MJ.11.json?v=db4efb150d9c28d6", "9702-2024-MJ-12": "./data/explanations/9702.2024.MJ.12.json?v=dec034fc3c4fe10a", "9702-2024-MJ-13": "./data/explanations/9702.2024.MJ.13.json?v=ab1a803d6e81792f", "9702-2024-ON-11": "./data/explanations/9702.2024.ON.11.json?v=ad9b4b0ebd68ba97", "9702-2024-ON-12": "./data/explanations/9702.2024.ON.12.json?v=8598478a2de9c204", "9702-2024-ON-13": "./data/explanations/9702.2024.ON.13.json?v=022cc24f16ce564f", "9702-2025-FM-12": "./data/explanations/9702.2025.FM.12.json?v=cb7296310bf68870", "9702-2025-MJ-11": "./data/explanations/9702.2025.MJ.11.json?v=310b1cfee17c9e0d", "9702-2025-MJ-12": "./data/explanations/9702.2025.MJ.12.json?v=d890a9a6a7c578f0", "9702-2025-MJ-13": "./data/explanations/9702.2025.MJ.13.json?v=543dc765a219997e", "9702-2025-MJ-14": "./data/explanations/9702.2025.MJ.14.json?v=96db6353b508dfd2", "9702-2025-ON-11": "./data/explanations/9702.2025.ON.11.json?v=ec3dd33b04ba8c51", "9702-2025-ON-12": "./data/explanations/9702.2025.ON.12.json?v=b275e365d0b6bdd5", "9702-2025-ON-14": "./data/explanations/9702.2025.ON.14.json?v=cca6a175d693a5c8"};
   const cache = new Map();
   const el = (tag, cls, text) => {
     const node = document.createElement(tag);
@@ -4301,6 +4302,49 @@ const physicsSolutions = (() => {
   }
   return {mount, openPaper, sortPaper};
 })();
+
+// Correct two verified legacy display defects without replacing the original assets.
+function physicsQuestionLayout(body, questionId) {
+  if (pageBank!=='9702-as') return body;
+  if (questionId==='9702-2015-ON-11-Q32' && body.blocks[0]?.figure_id==='as9702t9source174-v1') {
+    const stem=body.blocks[0].alt.split(' A 16 R')[0];
+    const terms=['R/16','R/8','R/2','R'];
+    return {...body,choices_in_figure:false,blocks:[{type:'paragraph',runs:[{text:stem}]}],
+      choices:body.choices.map((c,i)=>({...c,cells:[[{text:terms[i]}]]}))};
+  }
+  if (questionId==='9702-2015-MJ-12-Q02' && body.choices[3]?.cells[0]?.[0]?.text==='kg m s K') {
+    const terms=['kg⁻¹ m⁻¹ s² K','kg⁻¹ m⁻² s² K','kg m s⁻² K⁻¹','kg m² s⁻² K⁻¹'];
+    return {...body,choices:body.choices.map((c,i)=>({...c,cells:[[{text:terms[i]}]]}))};
+  }
+  return body;
+}
+if (pageBank==='9702-as' && document.getElementById('study-entry')) {
+  const roster={"9702-2025-FM-12":[40,"01"],"9702-2025-MJ-11":[40,"01"],"9702-2025-MJ-12":[40,"01"],"9702-2025-MJ-13":[40,"01"],"9702-2025-MJ-14":[40,"01"],"9702-2025-ON-11":[40,"01"],"9702-2025-ON-12":[40,"01"],"9702-2025-ON-14":[40,"01"],"9702-2024-FM-12":[40,"01"],"9702-2024-MJ-11":[40,"01"],"9702-2024-MJ-12":[40,"01"],"9702-2024-MJ-13":[40,"01"],"9702-2024-ON-11":[40,"01"],"9702-2024-ON-12":[40,"01"],"9702-2024-ON-13":[40,"01"],"9702-2023-FM-12":[40,"01"],"9702-2023-MJ-11":[40,"01"],"9702-2023-MJ-12":[40,"01"],"9702-2023-MJ-13":[40,"01"],"9702-2023-ON-11":[40,"01"],"9702-2023-ON-12":[40,"01"],"9702-2023-ON-13":[40,"01"],"9702-2022-FM-12":[40,"01"],"9702-2022-MJ-11":[40,"01"],"9702-2022-MJ-12":[40,"01"],"9702-2022-MJ-13":[40,"01"],"9702-2022-ON-11":[40,"01"],"9702-2022-ON-12":[40,"01"],"9702-2022-ON-13":[40,"01"],"9702-2021-FM-12":[36,"01"],"9702-2021-MJ-11":[37,"01"],"9702-2021-MJ-12":[37,"01"],"9702-2021-MJ-13":[37,"01"],"9702-2021-ON-11":[37,"01"],"9702-2021-ON-12":[37,"01"],"9702-2021-ON-13":[37,"01"],"9702-2020-FM-12":[36,"01"],"9702-2020-ON-11":[36,"01"],"9702-2020-ON-12":[38,"01"],"9702-2020-ON-13":[37,"01"],"9702-2019-FM-12":[38,"01"],"9702-2019-MJ-11":[37,"01"],"9702-2019-MJ-12":[37,"01"],"9702-2019-MJ-13":[37,"01"],"9702-2019-ON-11":[39,"01"],"9702-2019-ON-12":[36,"01"],"9702-2019-ON-13":[36,"01"],"9702-2018-FM-12":[35,"01"],"9702-2018-MJ-11":[36,"01"],"9702-2018-MJ-12":[37,"01"],"9702-2018-MJ-13":[37,"01"],"9702-2018-ON-11":[35,"01"],"9702-2018-ON-12":[36,"01"],"9702-2018-ON-13":[38,"01"],"9702-2017-FM-12":[35,"01"],"9702-2017-MJ-11":[37,"01"],"9702-2017-MJ-12":[38,"01"],"9702-2017-MJ-13":[37,"01"],"9702-2017-ON-11":[36,"01"],"9702-2017-ON-12":[38,"01"],"9702-2017-ON-13":[37,"01"],"9702-2016-FM-12":[35,"01"],"9702-2016-MJ-11":[36,"01"],"9702-2016-MJ-12":[37,"01"],"9702-2016-MJ-13":[38,"01"],"9702-2016-ON-11":[36,"01"],"9702-2016-ON-12":[38,"01"],"9702-2016-ON-13":[2,"02"],"9702-2015-MJ-11":[37,"01"],"9702-2015-MJ-12":[36,"01"],"9702-2015-MJ-13":[37,"01"],"9702-2015-ON-11":[35,"01"],"9702-2015-ON-12":[36,"01"],"9702-2015-ON-13":[37,"01"]}, terms={FM:'2/3 月',MJ:'5/6 月',ON:'10/11 月'};
+  const p=new URL(location.href).searchParams.get('paper');
+  const nav=document.createElement('div');
+  nav.style.cssText='display:flex;align-items:center;flex-wrap:wrap;gap:10px;padding:12px 0 18px;font-size:14px;color:#205440';
+  const heading=document.createElement('strong');
+  heading.textContent='逐题解析 · '+Object.values(roster).reduce((s,[n])=>s+n,0)+' 题';
+  const year=document.createElement('select'),paper=document.createElement('select');
+  for(const [s,name] of [[year,'选年份'],[paper,'选试卷']]){
+    s.setAttribute('aria-label',name);
+    s.style.cssText='font:inherit;padding:8px 12px;background:white;color:#19493c;border:1px solid #a3c4b4;border-radius:7px;max-width:100%';
+  }
+  for(const y of new Set(Object.keys(roster).map(k=>k.slice(5,9))))year.add(new Option(y+' 年',y,false,p?.slice(5,9)===y));
+  const fill=()=>{
+    paper.replaceChildren();
+    paper.add(new Option('选择试卷',''));
+    for(const [k,[n]] of Object.entries(roster)){
+      const [,y,term,c]=k.split('-');
+      if(y===year.value)paper.add(new Option(terms[term]+' · Paper '+c+' · '+n+' 题',k,false,k===p));
+    }
+  };
+  fill();
+  year.onchange=fill;
+  paper.onchange=()=>{if(paper.value)location.assign('./?bank=9702-as&paper='+paper.value+'&q='+roster[paper.value][1])};
+  nav.append(heading,year,paper);
+  document.getElementById('study-entry').before(nav);
+}
 /* 9702 solutions end */
 function resetPractice(){
   physicsSolutions.mount('practice', null);
