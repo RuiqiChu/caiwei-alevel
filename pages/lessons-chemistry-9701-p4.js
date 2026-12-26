@@ -1,1 +1,1 @@
-window.caiweiGuides={"9701-2026-MJ-41":["../data/lessons/chemistry_9701_p4/9701.2026.MJ.41.json?v=6d75dff5456a7942",["01","02","03","05","07","08","09"]]};
+window.caiweiGuides={"9701-2026-MJ-41":["../data/lessons/chemistry_9701_p4/9701.2026.MJ.41.json?v=6d75dff5456a7942",["01","02","03","05","07","08","09"]],"9701-2026-MJ-42":["../data/lessons/chemistry_9701_p4/9701.2026.MJ.42.json?v=51f41115c9ff3faa",["01","06","07","08","09"]]};
